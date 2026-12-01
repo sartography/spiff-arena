@@ -1,4 +1,6 @@
 import logging
+import os
+import re
 
 from alembic import context
 from flask import current_app
@@ -97,7 +99,26 @@ def run_migrations_online():
         )
 
         with context.begin_transaction():
+            set_postgres_lock_timeout(connection)
             context.run_migrations()
+
+
+def set_postgres_lock_timeout(connection):
+    """Fail fast instead of queueing behind a long transaction.
+
+    A DDL statement that waits for a lock also blocks every query that arrives on that table
+    after it, so a long wait is an outage. With a lock timeout the migration fails instead, and
+    can be retried. SET LOCAL keeps the setting off pgbouncer's shared server connections, and it
+    ends when an autocommit_block commits, so CREATE INDEX CONCURRENTLY is not limited by it.
+    """
+    if connection.dialect.name != 'postgresql':
+        return
+    lock_timeout = os.environ.get('SPIFFWORKFLOW_BACKEND_DATABASE_MIGRATION_LOCK_TIMEOUT', '5s')
+    if lock_timeout == '':
+        return
+    if not re.fullmatch(r'\d+(ms|s|min)?', lock_timeout):
+        raise ValueError(f'Invalid SPIFFWORKFLOW_BACKEND_DATABASE_MIGRATION_LOCK_TIMEOUT: {lock_timeout!r}')
+    connection.exec_driver_sql(f"SET LOCAL lock_timeout = '{lock_timeout}'")
 
 
 if context.is_offline_mode():
