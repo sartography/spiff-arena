@@ -2,6 +2,7 @@ import base64
 import datetime
 import hashlib
 import os
+import uuid
 from typing import Any
 
 import pytest
@@ -66,6 +67,22 @@ class TestProcessInstanceService(BaseTest):
         assert BpmnProcessDefinitionModel.query.count() > 0
         assert ProcessInstanceModel.query.filter_by(id=instance_id).first() is None
         assert ProcessInstanceQueueModel.query.filter_by(process_instance_id=instance_id).first() is None
+
+    def test_new_process_instances_get_a_unique_guid(self, app: Flask, with_db_and_bpmn_file_cleanup: None) -> None:
+        user = self.find_or_create_user("guid-user")
+        model = load_test_spec("test_group/sample", process_model_source_directory="sample")
+        first = ProcessInstanceService.create_process_instance_from_process_model_identifier(model.id, user)
+        second = ProcessInstanceService.create_process_instance_from_process_model_identifier(model.id, user)
+        first_id, first_guid = first.id, first.guid
+
+        assert first_guid is not None
+        assert str(uuid.UUID(first_guid)) == first_guid
+        assert second.guid is not None
+        assert second.guid != first_guid
+        db.session.expire_all()
+        reloaded = ProcessInstanceModel.query.filter_by(id=first_id).first()
+        assert reloaded is not None
+        assert reloaded.guid == first_guid
 
     @pytest.mark.parametrize(
         "data,expected_data,expected_models_len",

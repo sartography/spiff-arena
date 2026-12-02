@@ -4744,7 +4744,6 @@ components:
             BPMN element id of the last milestone reached. Unique only within the BPMN file that defines the element,
             which is the called process's file when the milestone is in a call activity.
             When last_milestone_bpmn_name is "Started" or "Completed", this is the id of the unnamed start or end event.
-            Null for process instances that have not reached a milestone since this field was added; existing rows are not backfilled.
         potential_owner_usernames:
           type: string
           description: Comma-separated list of potential owner usernames

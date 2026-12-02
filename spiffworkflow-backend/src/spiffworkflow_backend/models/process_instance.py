@@ -3,6 +3,7 @@ from __future__ import annotations
 from dataclasses import asdict
 from dataclasses import dataclass
 from typing import Any
+from uuid import uuid4
 
 from flask_sqlalchemy.query import Query
 from sqlalchemy import ForeignKey
@@ -51,6 +52,16 @@ class ProcessInstanceModel(SpiffworkflowBaseDBModel):
     __tablename__ = "process_instance"
     __allow_unmapped__ = True
     id: int = db.Column(db.Integer, primary_key=True)
+    # public, unguessable id (uuid4) for the API (tasks#4); the API that uses it lands separately.
+    # rows that predate the column, and rows written by older app versions, have NULL until a later
+    # backfill. TEXT on postgres on purpose: a length limit there costs the same and buys nothing.
+    guid: str | None = db.Column(
+        db.String(36).with_variant(db.Text(), "postgresql"),
+        nullable=True,
+        unique=True,
+        index=True,
+        default=lambda: str(uuid4()),
+    )
     process_model_identifier: str = db.Column(db.String(255), nullable=False, index=True)
     process_model_display_name: str = db.Column(db.String(255), nullable=False, index=True)
     summary: str | None = db.Column(db.String(255), nullable=True, index=True)
