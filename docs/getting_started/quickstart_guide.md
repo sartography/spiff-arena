@@ -481,8 +481,13 @@ It provides a high-level overview of the progress made in the process.
 
 ![Milestones](/images/Milestones.png)
 
-In BPMN, if you draw an intermediate event and do not specify its type (like message, signal, timer, or conditional) but give it a name, it becomes a milestone.
-Essentially, a milestone is a named, untyped intermediate throw event.
+In BPMN, if you draw an intermediate throw event and give it a name, it becomes a milestone.
+This usually means an untyped intermediate event, but named typed throw events (such as message or signal throw events) also count.
+
+Named start and end events also count as milestones.
+If the top-level process reaches an unnamed start or end event, the last milestone is shown as "Started" or "Completed".
+
+To see the BPMN element id of the last milestone in a process instance report, add the "Last milestone id" column.
 
 ### Events
 
