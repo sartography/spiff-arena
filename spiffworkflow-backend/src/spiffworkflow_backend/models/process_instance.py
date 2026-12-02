@@ -52,7 +52,9 @@ class ProcessInstanceModel(SpiffworkflowBaseDBModel):
     __tablename__ = "process_instance"
     __allow_unmapped__ = True
     id: int = db.Column(db.Integer, primary_key=True)
-    # public, unguessable id for the API (tasks#4). nullable until rows that predate it are backfilled.
+    # public, unguessable id (uuid4) for the API (tasks#4); the API that uses it lands separately.
+    # rows that predate the column, and rows written by older app versions, have NULL until a later
+    # backfill. TEXT on postgres on purpose: a length limit there costs the same and buys nothing.
     guid: str | None = db.Column(
         db.String(36).with_variant(db.Text(), "postgresql"),
         nullable=True,

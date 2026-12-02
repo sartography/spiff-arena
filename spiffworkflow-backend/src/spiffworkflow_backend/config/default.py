@@ -133,6 +133,11 @@ config_from_env("SPIFFWORKFLOW_BACKEND_DATABASE_POOL_PRE_PING", default=True)
 # SQLAlchemy adds bound parameters to SQL error messages, and they can contain process instance and task data.
 # Set to true to hide them. Error text from the database itself, such as a duplicate key value, is not changed.
 config_from_env("SPIFFWORKFLOW_BACKEND_DATABASE_HIDE_PARAMETERS", default=False)
+# How long a schema migration waits for a table lock before it fails (and can be retried), so it never
+# queues behind a long transaction and blocks the queries that arrive after it. A whole number of ms, s or
+# min (500ms, 5s, 2min); a bare number is seconds. 0 waits forever. Applies to postgres (lock_timeout) and
+# mysql (lock_wait_timeout, rounded up to whole seconds).
+config_from_env("SPIFFWORKFLOW_BACKEND_DATABASE_MIGRATION_LOCK_TIMEOUT", default="5s")
 
 ### open id
 config_from_env("SPIFFWORKFLOW_BACKEND_AUTHENTICATION_DISABLED", default=False)

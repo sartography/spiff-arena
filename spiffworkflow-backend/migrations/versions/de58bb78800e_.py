@@ -1,4 +1,4 @@
-"""empty message
+"""add process_instance.last_milestone_bpmn_identifier (tasks#5)
 
 Revision ID: de58bb78800e
 Revises: 2d68edd689b9

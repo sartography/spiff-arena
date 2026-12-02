@@ -1,9 +1,9 @@
 import logging
-import os
 import re
 
 from alembic import context
 from flask import current_app
+from sqlalchemy import event
 
 # this is the Alembic Config object, which provides
 # access to the values within the .ini file in use.
@@ -98,27 +98,52 @@ def run_migrations_online():
             **current_app.extensions['migrate'].configure_args
         )
 
+        apply_migration_lock_timeout(connection)
         with context.begin_transaction():
-            set_postgres_lock_timeout(connection)
             context.run_migrations()
 
 
-def set_postgres_lock_timeout(connection):
+def apply_migration_lock_timeout(connection):
     """Fail fast instead of queueing behind a long transaction.
 
     A DDL statement that waits for a lock also blocks every query that arrives on that table
     after it, so a long wait is an outage. With a lock timeout the migration fails instead, and
-    can be retried. SET LOCAL keeps the setting off pgbouncer's shared server connections, and it
-    ends when an autocommit_block commits, so CREATE INDEX CONCURRENTLY is not limited by it.
+    can be retried. The value is a whole number of ms, s or min (500ms, 5s, 2min); a bare number
+    is seconds, and 0 turns the timeout off.
+
+    Postgres: SET LOCAL keeps the setting off pgbouncer's shared server connections, so it is
+    applied at the start of every transaction on this connection. That includes the transaction
+    alembic opens again after an autocommit_block, which would otherwise run without a timeout.
+    Inside an autocommit_block it is skipped, so CREATE INDEX CONCURRENTLY is not limited by it.
+
+    MySQL: lock_wait_timeout (whole seconds) bounds the metadata lock that DDL waits for. Its
+    default is a year. It is set for this session only; the migration connection connects
+    straight to MySQL.
     """
-    if connection.dialect.name != 'postgresql':
+    configured = current_app.config.get('SPIFFWORKFLOW_BACKEND_DATABASE_MIGRATION_LOCK_TIMEOUT')
+    lock_timeout = '5s' if configured is None or str(configured).strip() == '' else str(configured).strip()
+    match = re.fullmatch(r'(\d+)\s*(ms|s|min)?', lock_timeout)
+    if match is None:
+        raise ValueError(
+            f'Invalid SPIFFWORKFLOW_BACKEND_DATABASE_MIGRATION_LOCK_TIMEOUT: {lock_timeout!r}. '
+            "Use a whole number of ms, s or min, such as '5s'."
+        )
+    milliseconds = int(match.group(1)) * {None: 1000, 'ms': 1, 's': 1000, 'min': 60000}[match.group(2)]
+    if milliseconds == 0:
         return
-    lock_timeout = os.environ.get('SPIFFWORKFLOW_BACKEND_DATABASE_MIGRATION_LOCK_TIMEOUT', '5s')
-    if lock_timeout == '':
-        return
-    if not re.fullmatch(r'\d+(ms|s|min)?', lock_timeout):
-        raise ValueError(f'Invalid SPIFFWORKFLOW_BACKEND_DATABASE_MIGRATION_LOCK_TIMEOUT: {lock_timeout!r}')
-    connection.exec_driver_sql(f"SET LOCAL lock_timeout = '{lock_timeout}'")
+
+    if connection.dialect.name == 'postgresql':
+
+        def set_local_lock_timeout(conn):
+            # autocommit_block switches the connection with execution_options; get_isolation_level()
+            # would still report the server's READ COMMITTED there.
+            if conn.get_execution_options().get('isolation_level') != 'AUTOCOMMIT':
+                conn.exec_driver_sql(f"SET LOCAL lock_timeout = '{milliseconds}ms'")
+
+        # the connection is new and not in a transaction yet, so this covers every transaction on it.
+        event.listen(connection, 'begin', set_local_lock_timeout)
+    elif connection.dialect.name == 'mysql':
+        connection.exec_driver_sql(f'SET SESSION lock_wait_timeout = {max(1, -(-milliseconds // 1000))}')
 
 
 if context.is_offline_mode():

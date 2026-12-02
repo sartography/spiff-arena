@@ -13,6 +13,13 @@ and old app containers keep serving while this runs:
 - existing rows are not backfilled here. new rows get a guid from the model default.
 - it can be rerun after failing partway (for example on the lock timeout set in
   env.py, or a CONCURRENTLY build that left an invalid index behind).
+- run one migrator at a time. the ADD COLUMN commits before the index build, so a
+  second migrator starting during the build sees the column and skips the ALTER
+  (taking the table lock again would make every query wait behind the build), and
+  it fails instead of treating the build in progress as a failed one.
+- guid is TEXT on postgres on purpose: there a length limit costs the same and buys
+  nothing. it holds a uuid4 string, 36 characters.
+- downgrade drops every guid; any id that was handed out stops resolving.
 """
 from alembic import op
 import sqlalchemy as sa
@@ -27,13 +34,25 @@ depends_on = None
 INDEX_NAME = 'ix_process_instance_guid'
 
 
+class IndexBuildInProgressError(Exception):
+    # not RuntimeError: flask-migrate catches that and only logs it, so the message would not show.
+    pass
+
+
 def upgrade():
     bind = op.get_bind()
     dialect = bind.dialect.name
 
     if dialect == 'postgresql':
-        op.execute('ALTER TABLE process_instance ADD COLUMN IF NOT EXISTS guid TEXT')
+        # ALTER TABLE takes its exclusive lock even when IF NOT EXISTS ends up skipping it.
+        if not _has_column(bind):
+            op.execute('ALTER TABLE process_instance ADD COLUMN guid TEXT')
         with op.get_context().autocommit_block():
+            if _postgres_index_build_in_progress(bind):
+                raise IndexBuildInProgressError(
+                    f'another session is building {INDEX_NAME} right now. '
+                    'wait for that migration to finish, then run the upgrade again.'
+                )
             if _postgres_index_is_invalid(bind):
                 op.execute(f'DROP INDEX CONCURRENTLY IF EXISTS {INDEX_NAME}')
             op.execute(f'CREATE UNIQUE INDEX CONCURRENTLY IF NOT EXISTS {INDEX_NAME} ON process_instance (guid)')
@@ -52,9 +71,9 @@ def upgrade():
 def downgrade():
     bind = op.get_bind()
     if bind.dialect.name == 'postgresql':
-        with op.get_context().autocommit_block():
-            op.execute(f'DROP INDEX CONCURRENTLY IF EXISTS {INDEX_NAME}')
-        op.execute('ALTER TABLE process_instance DROP COLUMN IF EXISTS guid')
+        # dropping the column drops its index too, in the same short lock, under the lock timeout.
+        if _has_column(bind):
+            op.execute('ALTER TABLE process_instance DROP COLUMN guid')
         return
 
     if _has_index(bind):
@@ -70,6 +89,23 @@ def _has_column(bind):
 
 def _has_index(bind):
     return INDEX_NAME in [index['name'] for index in sa.inspect(bind).get_indexes('process_instance')]
+
+
+def _postgres_index_build_in_progress(bind):
+    """An index that CREATE INDEX CONCURRENTLY is still building is also marked invalid.
+
+    pg_stat_progress_create_index shows other sessions' rows to the role that owns them. Building an
+    index needs ownership of the table, so another migrator is the same role (or a superuser).
+    """
+    return bool(
+        bind.execute(
+            sa.text(
+                'SELECT 1 FROM pg_stat_progress_create_index p JOIN pg_class c ON c.oid = p.index_relid '
+                'WHERE c.relname = :name AND p.pid <> pg_backend_pid()'
+            ),
+            {'name': INDEX_NAME},
+        ).scalar()
+    )
 
 
 def _postgres_index_is_invalid(bind):
