@@ -126,3 +126,27 @@ def test_two_tasks_can_use_the_same_decision_with_different_profiles():
     result = step(specs, {}, approvals)["result"]
     assert result["approved"] == [2, 9]
     assert result["score"] == [6, 2]
+
+
+@pytest.mark.parametrize("loop", [
+    '<standardLoopCharacteristics loopMaximum="1"/>',
+    '<multiInstanceLoopCharacteristics isSequential="true"><loopCardinality>1</loopCardinality></multiInstanceLoopCharacteristics>',
+    '<multiInstanceLoopCharacteristics isSequential="false"><loopCardinality>1</loopCardinality></multiInstanceLoopCharacteristics>',
+])
+def test_looped_task_checks_the_executable_child_on_restore(loop):
+    from spiff_arena_common.runner import hydrate_workflow
+
+    approvals = DmnApprovals([record()])
+    model = BPMN.replace("</businessRuleTask>", loop + "</businessRuleTask>")
+    specs, err = specs_for(approvals, bpmn=model)
+    assert err is None
+    serialized = json.loads(specs)
+    tasks = serialized["spec"]["task_specs"]
+    child = tasks[tasks["Score"]["task_spec"]]
+    assert child["dmn_execution_profile"] == "standards"
+    assert child["dmn_revision"] == record()["sha256"]
+    restored = hydrate_workflow(specs, {}, dmn_approvals=approvals)
+    assert restored.spec.task_specs[child["name"]].dmnEngine.output_path == ("score",)
+    child["dmn_revision"] = "changed"
+    with pytest.raises(ValueError, match="approved revision"):
+        hydrate_workflow(json.dumps(serialized), {}, dmn_approvals=approvals)

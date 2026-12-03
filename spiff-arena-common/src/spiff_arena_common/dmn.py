@@ -5,6 +5,7 @@ from functools import partial
 from hashlib import sha256
 
 from SpiffWorkflow.bpmn.serializer.workflow import BpmnWorkflowSerializer
+from SpiffWorkflow.bpmn.specs.mixins.multiinstance_task import LoopTask
 from SpiffWorkflow.dmn.engine.standards import StandardsDecision
 from SpiffWorkflow.spiff.parser.process import SpiffBpmnParser
 from SpiffWorkflow.spiff.serializer.task_spec import BusinessRuleTaskConverter
@@ -20,8 +21,10 @@ class _Binding:
 
 class _ReviewedTaskConverter(BusinessRuleTaskConverter):
     def __init__(self, *args, bindings, **kwargs):
-        super().__init__(*args, standards_decisions={key: b.decision for key, b in bindings.items()}, **kwargs)
-        self.bindings = bindings
+        # SpiffWorkflow uses the BPMN ID for a loop wrapper and this name for its executable child.
+        self.bindings = dict(bindings)
+        self.bindings.update({(process, f"{task} [child]"): value for (process, task), value in bindings.items()})
+        super().__init__(*args, standards_decisions={key: b.decision for key, b in self.bindings.items()}, **kwargs)
 
     def to_dict(self, spec):
         result = super().to_dict(spec)
@@ -71,12 +74,22 @@ class DmnApprovals:
     def profiles(self, specs):
         """Describe the approvals actually used by these process specs, including their write paths."""
         profiles = []
+        approved_tasks = set()
         by_name = {spec.name: spec for spec in specs}
         for (process, task), binding in sorted(self.bindings.items()):
             if process not in by_name:
                 continue
-            if getattr(by_name[process].task_specs.get(task), "dmnEngine", None) is not binding.decision:
+            tasks = by_name[process].task_specs
+            effective = tasks.get(task)
+            if isinstance(effective, LoopTask):
+                effective = tasks.get(effective.task_spec)
+            if getattr(effective, "dmnEngine", None) is not binding.decision:
                 raise ValueError(f"Missing approved Business Rule Task {process}/{task}")
+            approved_tasks.add(effective)
             profiles.append(dict(profile="standards", process=process, task=task, decision=binding.reference,
                                  sha256=binding.digest, output_path=list(binding.decision.output_path)))
+        for spec in by_name.values():
+            for task in spec.task_specs.values():
+                if isinstance(getattr(task, "dmnEngine", None), StandardsDecision) and task not in approved_tasks:
+                    raise ValueError("Decision is outside its approved Business Rule Task")
         return profiles
