@@ -239,6 +239,20 @@ class CustomParser(SpiffBpmnParser):
         "JSONFileDataStore": JSONFileDataStore,
     }
     
+    dmn_approvals = None
+
+    def get_engine(self, decision_ref, node):
+        if self.dmn_approvals is not None:
+            scope = next(node.iterancestors(full_tag("process"), full_tag("subProcess"), full_tag("transaction")))
+            key = (scope.get("id"), node.get("id"))
+            binding = self.dmn_approvals.bindings.get(key)
+            if binding is not None:
+                model = self.get_dmn_model(decision_ref)
+                if decision_ref != binding.reference or self.dmn_digests[model.filename] != binding.digest:
+                    raise ValueError(f"Decision does not match the approved revision for {key[0]}/{key[1]}")
+                return binding.decision
+        return super().get_engine(decision_ref, node)
+
     OVERRIDE_PARSER_CLASSES = SpiffBpmnParser.OVERRIDE_PARSER_CLASSES
     OVERRIDE_PARSER_CLASSES.update({full_tag("manualTask"): (SpiffTaskParser, CustomManualTask)})
     OVERRIDE_PARSER_CLASSES.update({full_tag("task"): (SpiffTaskParser, CustomNoneTask)})
@@ -403,17 +417,26 @@ def _missing_process_error(parser):
         )
     return "No BPMN process definitions were found in the XML."
 
-def specs_from_xml(files):
+def specs_from_xml(files, *, dmn_approvals=None):
     parser = CustomParser()
+    parser.dmn_approvals = dmn_approvals
+    parser.dmn_digests = {}
 
     for file in files:
         if file[0].endswith(".bpmn"):
             parser.add_bpmn_str(file[1].encode("utf-8"))
         elif file[0].endswith(".dmn"):
-            parser.add_dmn_str(file[1].encode("utf-8"))
+            xml = file[1].encode("utf-8")
+            if dmn_approvals is None:
+                parser.add_dmn_str(xml)
+            else:
+                parser.add_dmn_str(xml, filename=file[0])
+                parser.dmn_digests[file[0]] = hashlib.sha256(xml).hexdigest()
 
     try:
         all_specs = parser.find_all_specs()
+        if dmn_approvals is not None:
+            dmn_approvals.profiles(all_specs.values())
     except Exception as e:
         return None, f"{e.__class__.__name__}: {e}"
 
@@ -426,7 +449,8 @@ def specs_from_xml(files):
     subprocesses = all_specs
 
     workflow = BpmnWorkflow(process, subprocesses)
-    workflow_dct = serializer.to_dict(workflow)
+    codec = dmn_approvals.serializer if dmn_approvals is not None else serializer
+    workflow_dct = codec.to_dict(workflow)
     workflow_specs_dct = {
         "serializer_version": "spiff-runner-1",
         "spec": workflow_dct["spec"],
@@ -435,80 +459,49 @@ def specs_from_xml(files):
 
     return json.dumps(workflow_specs_dct, cls=SpiffJsonEncoder), None
 
-def hydrate_workflow(specs, state, session_id=None):
-    """Hydrate workflow from specs and state, using cache when available.
+def hydrate_workflow(specs, state, session_id=None, *, dmn_approvals=None):
+    """Restore with the host's approval. Saved state can identify a revision but cannot approve it."""
+    cached = _workflow_cache.get(session_id)
+    codec = dmn_approvals.serializer if dmn_approvals is not None else serializer
+    if cached is not None:
+        if cached._runner_approvals is not dmn_approvals:
+            raise ValueError("Workflow session belongs to different DMN settings")
+        if state is None and (not specs or dmn_approvals is None):
+            return cached
 
-    Args:
-        specs: JSON string or dict of workflow specs
-        state: dict, str (base64-encoded gzip-compressed), or None
-        session_id: Optional session ID for caching
+    if isinstance(state, str):
+        if not state.startswith("{"):
+            state = gzip.decompress(base64.b64decode(state)).decode("utf-8")
+        state = json.loads(state, object_hook=spiff_json_object_hook)
+    if cached is not None and state and state == codec.to_dict(cached):
+        return cached
+    if specs is None:
+        raise ValueError("Workflow specifications are required to restore this session")
 
-    Returns:
-        BpmnWorkflow instance
-    """
-    # If we have a cached workflow and state is None, just return the cache
-    if session_id and state is None and session_id in _workflow_cache:
-        return _workflow_cache[session_id]
+    spec_dict = codec.deserialize_json(specs)
+    process, subprocesses = spec_dict["spec"], spec_dict["subprocess_specs"]
+    profiles = dmn_approvals.profiles([process, *subprocesses.values()]) if dmn_approvals is not None else []
+    if cached is not None and state is None:
+        if cached._runner_profiles != profiles:
+            raise ValueError("The active decision profile or revision changed")
+        return cached
+    if state and state.get("dmn_profiles", []) != profiles:
+        raise ValueError("Saved workflow does not match the approved DMN profile and revision")
 
-    # Check cache when state is provided (state surgery case)
-    if session_id and state and session_id in _workflow_cache:
-        cached_workflow = _workflow_cache[session_id]
-
-        # Decompress state if it's compressed
-        if isinstance(state, str) and not state.startswith('{'):
-            compressed = base64.b64decode(state)
-            decompressed = gzip.decompress(compressed)
-            state = json.loads(decompressed.decode('utf-8'), object_hook=spiff_json_object_hook)
-
-        # Update cached workflow with new state (in-place mutation)
-        # Only update the mutable parts - tasks, data, etc.
-        cached_state = serializer.to_dict(cached_workflow)
-        if state != cached_state:
-            # State changed, need to deserialize
-            specs_dict = serializer.deserialize_json(specs)
-            process = specs_dict.pop("spec")
-            subprocesses = specs_dict.pop("subprocess_specs")
-            state["spec"] = process
-            state["subprocess_specs"] = subprocesses
-            workflow = serializer.from_dict(state)
-            workflow.script_engine = CustomScriptEngine()
-            _workflow_cache[session_id] = workflow
-            return workflow
-
-        return cached_workflow
-
-    # Cache miss or no session_id - create new workflow
-    specs_dict = serializer.deserialize_json(specs)
-    process = specs_dict.pop("spec")
-    subprocesses = specs_dict.pop("subprocess_specs")
-
-    # Check if state is minimal state (only tasks/subprocesses, no workflow internals)
-    # Minimal state can't be used for hydration - treat as empty
-    is_minimal_state = (state and isinstance(state, dict) and
-                       set(state.keys()) == {'tasks', 'subprocesses'} and
-                       all(set(task.keys()) == {'task_spec', 'state'}
-                           for task in state.get('tasks', {}).values()))
-
-    if not state or is_minimal_state:
+    # Historical diagram-only state contains no resumable workflow data.
+    is_minimal = (state and set(state) == {"tasks", "subprocesses"} and
+                  all(set(task) == {"task_spec", "state"} for task in state["tasks"].values()))
+    if not state or is_minimal:
         workflow = BpmnWorkflow(process, subprocesses)
     else:
-        # Handle base64-encoded gzip-compressed state (string)
-        if isinstance(state, str) and not state.startswith('{'):
-            # Decode base64 then decompress
-            compressed = base64.b64decode(state)
-            decompressed = gzip.decompress(compressed)
-            state = json.loads(decompressed.decode('utf-8'), object_hook=spiff_json_object_hook)
-
-        state["spec"] = process
-        state["subprocess_specs"] = subprocesses
-        workflow = serializer.from_dict(state)
-
+        restored = dict(state, spec=process, subprocess_specs=subprocesses)
+        restored.pop("dmn_profiles", None)
+        workflow = codec.from_dict(restored)
     workflow.script_engine = CustomScriptEngine()
-
-    # Cache the workflow if session_id provided
+    workflow._runner_approvals = dmn_approvals
+    workflow._runner_profiles = profiles
     if session_id:
         _workflow_cache[session_id] = workflow
-
     return workflow
 
 def lazy_loads(workflow):
@@ -847,15 +840,21 @@ def _force_timer_event(task):
     task.task_spec._update(task)
 
 
-def advance_workflow(specs, state, completed_task, strategy_name, start_params, compress_response=False, session_id=None, jump_to_step_idx=None):
+def advance_workflow(specs, state, completed_task, strategy_name, start_params, compress_response=False, session_id=None, jump_to_step_idx=None, *, dmn_approvals=None):
     # If jumping to a specific step, restore state from step history cache
     if jump_to_step_idx is not None and session_id and session_id in _step_history_cache:
         steps = _step_history_cache[session_id]
         if 0 <= jump_to_step_idx < len(steps):
             state = steps[jump_to_step_idx]
+            if state is None and dmn_approvals is not None:
+                raise ValueError("The saved decision step has expired")
+        elif dmn_approvals is not None:
+            raise ValueError("The saved decision step is unavailable")
+    elif jump_to_step_idx is not None and dmn_approvals is not None:
+        raise ValueError("The saved decision session is unavailable")
 
     start_data = dict(start_params.get("data", {})) if start_params else {}
-    workflow = hydrate_workflow(specs, state, session_id=session_id)
+    workflow = hydrate_workflow(specs, state, session_id=session_id, dmn_approvals=dmn_approvals)
     if _EXTERNAL_CONTEXT_KEY in start_data:
         workflow.script_engine.external_context = start_data.pop(_EXTERNAL_CONTEXT_KEY, {})
     if state == {} and start_params:
@@ -884,6 +883,8 @@ def advance_workflow(specs, state, completed_task, strategy_name, start_params, 
 
 def get_tasks(workflow, task_filter):
     tasks = workflow.get_tasks(task_filter=task_filter)
+    approvals = getattr(workflow, "_runner_approvals", None)
+    codec = approvals.serializer if approvals is not None else serializer
 
     spec_keys = set([
         "name", "description", "manual", "bpmn_id", "bpmn_name",
@@ -897,7 +898,7 @@ def get_tasks(workflow, task_filter):
         "bpmn_process_id": t.workflow.spec.name,
         "state": t.state,
         "task_spec": {
-            k: v for k, v in serializer.to_dict(t.task_spec).items() if k in spec_keys
+            k: v for k, v in codec.to_dict(t.task_spec).items() if k in spec_keys
         },
     } for t in tasks]
     
@@ -911,7 +912,11 @@ def get_state(workflow, compress=False):
     Returns:
         str (base64-encoded compressed, if compress=True) or dict (if compress=False)
     """
-    state = serializer.to_dict(workflow)
+    approvals = getattr(workflow, "_runner_approvals", None)
+    codec = approvals.serializer if approvals is not None else serializer
+    state = codec.to_dict(workflow)
+    if getattr(workflow, "_runner_profiles", None):
+        state["dmn_profiles"] = workflow._runner_profiles
     state.pop("spec")
     state.pop("subprocess_specs")
 
@@ -1000,7 +1005,9 @@ def build_response(workflow, e, compress_response=False, lazy_loads_result=None,
         response["lazy_loads"] = lazy_loads_result if lazy_loads_result is not None else lazy_loads(workflow)
 
     # Return minimal state (for diagram coloring) and step_idx (for navigation)
-    response["state"] = get_minimal_state(workflow)
+    # Approved decisions carry a resumable state and its revision across worker restarts.
+    full_state = get_state(workflow) if getattr(workflow, "_runner_profiles", None) else None
+    response["state"] = full_state if full_state is not None else get_minimal_state(workflow)
 
     # Cache full state in Python for jump/state surgery operations
     if session_id:
@@ -1008,8 +1015,7 @@ def build_response(workflow, e, compress_response=False, lazy_loads_result=None,
             _step_history_cache[session_id] = []
 
         # Store full state in cache
-        full_state = get_state(workflow, compress=False)
-        _step_history_cache[session_id].append(full_state)
+        _step_history_cache[session_id].append(full_state if full_state is not None else get_state(workflow))
 
         # Cap step history at 64 steps - replace oldest entries with None to reduce memory
         STEP_HISTORY_CAP = 64

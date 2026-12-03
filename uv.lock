@@ -505,7 +505,7 @@ wheels = [
 
 [[package]]
 name = "spiff-arena-common"
-version = "0.1.51"
+version = "0.1.52"
 source = { editable = "spiff-arena-common" }
 dependencies = [
     { name = "jinja2" },
