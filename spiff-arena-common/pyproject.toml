@@ -9,7 +9,7 @@ dependencies = [
     "Jinja2==3.1.6",
     "jsonschema==4.26.0",
     "pytz>=2025.2",
-    "SpiffWorkflow==3.2.1a1796331130",
+    "SpiffWorkflow==3.2.1a1796422567",
 ]
 
 [project.optional-dependencies]
