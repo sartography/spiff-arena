@@ -28,6 +28,7 @@ from SpiffWorkflow.bpmn.specs.control import BoundaryEventJoin  # type: ignore
 from SpiffWorkflow.bpmn.specs.control import BoundaryEventSplit
 from SpiffWorkflow.bpmn.specs.control import UnstructuredJoin
 from SpiffWorkflow.bpmn.specs.event_definitions.item_aware_event import CodeEventDefinition  # type: ignore
+from SpiffWorkflow.bpmn.specs.event_definitions.item_aware_event import SignalEventDefinition
 from SpiffWorkflow.bpmn.specs.event_definitions.message import MessageEventDefinition  # type: ignore
 from SpiffWorkflow.bpmn.specs.event_definitions.simple import TerminateEventDefinition  # type: ignore
 from SpiffWorkflow.bpmn.specs.mixins import SubWorkflowTaskMixin  # type: ignore
@@ -511,7 +512,7 @@ class TaskModelSavingDelegate(EngineStepDelegate):
         # ANOTHER NOTE: at one point we attempted to be smarter about what tasks we considered for persistence,
         # but it didn't quite work in all cases, so we deleted it. you can find it in commit
         # 1ead87b4b496525df8cc0e27836c3e987d593dc0 if you are curious.
-        for waiting_spiff_task in bpmn_process_instance.get_tasks(
+        unfinished_spiff_tasks = bpmn_process_instance.get_tasks(
             state=TaskState.WAITING
             | TaskState.CANCELLED
             | TaskState.READY
@@ -520,8 +521,10 @@ class TaskModelSavingDelegate(EngineStepDelegate):
             | TaskState.FUTURE
             | TaskState.STARTED
             | TaskState.ERROR,
-        ):
+        )
+        for waiting_spiff_task in unfinished_spiff_tasks:
             self.task_service.update_task_model_with_spiff_task(waiting_spiff_task)
+        self.task_service.save_parents_missing_child_links(unfinished_spiff_tasks)
 
         reported_removed_spiff_tasks = list(self.removed_spiff_tasks.values())
         self.removed_spiff_tasks.clear()
@@ -843,6 +846,11 @@ class WorkflowExecutionService:
         message_events = bpmn_event_groups.pop(MessageEventDefinition.__name__, [])
         # A terminate end event is normal completion, not an unhandled event.
         bpmn_event_groups.pop(TerminateEventDefinition.__name__, [])
+        # A signal is a broadcast: when nothing is waiting for it, it is simply not caught.
+        for signal_event in bpmn_event_groups.pop(SignalEventDefinition.__name__, []):
+            current_app.logger.info(
+                f"Process instance {self.process_instance_model.id}: no task caught signal '{signal_event.event_definition.name}'"
+            )
 
         if bpmn_event_groups:
             raise WorkflowExecutionServiceError.from_completion_with_unhandled_events(
