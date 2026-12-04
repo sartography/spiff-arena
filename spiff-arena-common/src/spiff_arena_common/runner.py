@@ -43,6 +43,7 @@ def spiff_json_object_hook(dct):
     return dct
 
 
+from spiff_arena_common.dmn import DmnApprovals
 from spiff_arena_common.data_stores import JSONFileDataStore  # noqa: E402
 
 from SpiffWorkflow.bpmn import BpmnEvent  # noqa: E402
@@ -50,6 +51,7 @@ from SpiffWorkflow.bpmn.exceptions import WorkflowTaskException  # noqa: E402
 from SpiffWorkflow.bpmn.serializer import DefaultRegistry  # noqa: E402
 from SpiffWorkflow.bpmn.specs.event_definitions.timer import TimerEventDefinition  # noqa: E402
 from SpiffWorkflow.bpmn.specs.mixins.multiinstance_task import LoopTask  # noqa: E402
+from SpiffWorkflow.bpmn.specs.mixins.subworkflow_task import SubWorkflowTask  # noqa: E402
 from SpiffWorkflow.bpmn.parser.util import full_tag  # noqa: E402
 from SpiffWorkflow.bpmn.script_engine import PythonScriptEngine, TaskDataEnvironment  # noqa: E402
 from SpiffWorkflow.bpmn.serializer.workflow import BpmnWorkflowSerializer  # noqa: E402
@@ -239,6 +241,20 @@ class CustomParser(SpiffBpmnParser):
         "JSONFileDataStore": JSONFileDataStore,
     }
     
+    dmn_approvals = None
+
+    def get_engine(self, decision_ref, node):
+        if self.dmn_approvals is not None:
+            scope = next(node.iterancestors(full_tag("process"), full_tag("subProcess"), full_tag("transaction")))
+            key = (scope.get("id"), node.get("id"))
+            binding = self.dmn_approvals.bindings.get(key)
+            if binding is not None:
+                model = self.get_dmn_model(decision_ref)
+                if decision_ref != binding.reference or model.source.xml != binding.xml:
+                    raise ValueError(f"Decision does not match the approved revision for {key[0]}/{key[1]}")
+                return model.bind(binding.reference.rsplit("#", 1)[-1], binding.output_path)
+        return super().get_engine(decision_ref, node)
+
     OVERRIDE_PARSER_CLASSES = SpiffBpmnParser.OVERRIDE_PARSER_CLASSES
     OVERRIDE_PARSER_CLASSES.update({full_tag("manualTask"): (SpiffTaskParser, CustomManualTask)})
     OVERRIDE_PARSER_CLASSES.update({full_tag("task"): (SpiffTaskParser, CustomNoneTask)})
@@ -403,17 +419,21 @@ def _missing_process_error(parser):
         )
     return "No BPMN process definitions were found in the XML."
 
-def specs_from_xml(files):
+def specs_from_xml(files, *, dmn_approvals=None):
     parser = CustomParser()
+    parser.dmn_approvals = dmn_approvals
 
     for file in files:
         if file[0].endswith(".bpmn"):
             parser.add_bpmn_str(file[1].encode("utf-8"))
         elif file[0].endswith(".dmn"):
-            parser.add_dmn_str(file[1].encode("utf-8"))
+            xml = file[1].encode("utf-8")
+            parser.add_dmn_str(xml, filename=file[0])
 
     try:
         all_specs = parser.find_all_specs()
+        if dmn_approvals is not None:
+            dmn_approvals.check_start(all_specs.values())
     except Exception as e:
         return None, f"{e.__class__.__name__}: {e}"
 
@@ -435,80 +455,75 @@ def specs_from_xml(files):
 
     return json.dumps(workflow_specs_dct, cls=SpiffJsonEncoder), None
 
-def hydrate_workflow(specs, state, session_id=None):
-    """Hydrate workflow from specs and state, using cache when available.
 
-    Args:
-        specs: JSON string or dict of workflow specs
-        state: dict, str (base64-encoded gzip-compressed), or None
-        session_id: Optional session ID for caching
+def _has_dmn(spec):
+    return any(hasattr(task, "dmnEngine") for task in spec.task_specs.values())
 
-    Returns:
-        BpmnWorkflow instance
-    """
-    # If we have a cached workflow and state is None, just return the cache
-    if session_id and state is None and session_id in _workflow_cache:
-        return _workflow_cache[session_id]
 
-    # Check cache when state is provided (state surgery case)
-    if session_id and state and session_id in _workflow_cache:
-        cached_workflow = _workflow_cache[session_id]
+def _load_requested_subprocesses(workflow, specs):
+    """Install the requested call trees only after all supplied children pass the launch rule."""
+    if specs is None:
+        return
+    needed = set(lazy_loads(workflow)).difference(workflow.subprocess_specs)
+    if not needed:
+        return
+    supplied = json.loads(specs)["subprocess_specs"]
+    if needed.isdisjoint(supplied):
+        raise ValueError("Supply the missing subprocess definitions: " + ", ".join(sorted(needed)))
+    additions = {}
+    while needed:
+        name = needed.pop()
+        if name in workflow.subprocess_specs or name in additions or name not in supplied:
+            continue
+        child = serializer.from_dict(supplied[name])
+        if _has_dmn(child):
+            raise ValueError(f"DMN subprocess '{name}' must be supplied when the workflow starts")
+        additions[name] = child
+        needed.update(task.spec for task in child.task_specs.values() if isinstance(task, SubWorkflowTask))
+    workflow.subprocess_specs.update(additions)
 
-        # Decompress state if it's compressed
-        if isinstance(state, str) and not state.startswith('{'):
-            compressed = base64.b64decode(state)
-            decompressed = gzip.decompress(compressed)
-            state = json.loads(decompressed.decode('utf-8'), object_hook=spiff_json_object_hook)
 
-        # Update cached workflow with new state (in-place mutation)
-        # Only update the mutable parts - tasks, data, etc.
-        cached_state = serializer.to_dict(cached_workflow)
-        if state != cached_state:
-            # State changed, need to deserialize
-            specs_dict = serializer.deserialize_json(specs)
-            process = specs_dict.pop("spec")
-            subprocesses = specs_dict.pop("subprocess_specs")
-            state["spec"] = process
-            state["subprocess_specs"] = subprocesses
-            workflow = serializer.from_dict(state)
-            workflow.script_engine = CustomScriptEngine()
-            _workflow_cache[session_id] = workflow
-            return workflow
+def hydrate_workflow(specs, state, session_id=None, *, dmn_approvals=None, cancelled=None):
+    """Check approvals at launch. Resume with the saved decisions."""
+    cached = _workflow_cache.get(session_id)
+    if cached is not None and state is None:
+        _load_requested_subprocesses(cached, specs)
+        return cached
 
-        return cached_workflow
+    if isinstance(state, str):
+        if not state.startswith("{"):
+            state = gzip.decompress(base64.b64decode(state)).decode("utf-8")
+        state = json.loads(state, object_hook=spiff_json_object_hook)
 
-    # Cache miss or no session_id - create new workflow
-    specs_dict = serializer.deserialize_json(specs)
-    process = specs_dict.pop("spec")
-    subprocesses = specs_dict.pop("subprocess_specs")
+    codec = serializer
+    if cancelled is not None:
+        from functools import partial
+        from SpiffWorkflow.spiff.specs.defaults import BusinessRuleTask
+        config = SPIFF_CONFIG.copy()
+        config[BusinessRuleTask] = partial(config[BusinessRuleTask], cancelled=cancelled)
+        codec = BpmnWorkflowSerializer(BpmnWorkflowSerializer.configure(config))
 
-    # Check if state is minimal state (only tasks/subprocesses, no workflow internals)
-    # Minimal state can't be used for hydration - treat as empty
-    is_minimal_state = (state and isinstance(state, dict) and
-                       set(state.keys()) == {'tasks', 'subprocesses'} and
-                       all(set(task.keys()) == {'task_spec', 'state'}
-                           for task in state.get('tasks', {}).values()))
-
-    if not state or is_minimal_state:
-        workflow = BpmnWorkflow(process, subprocesses)
+    # Pre-project diagram-only state has no task tree to resume.
+    fresh = not state or (set(state) == {"tasks", "subprocesses"} and
+                          all(set(t) == {"task_spec", "state"} for t in state["tasks"].values()))
+    if not fresh and "spec" in state:
+        workflow = codec.from_dict(state)
+        _load_requested_subprocesses(workflow, specs)
     else:
-        # Handle base64-encoded gzip-compressed state (string)
-        if isinstance(state, str) and not state.startswith('{'):
-            # Decode base64 then decompress
-            compressed = base64.b64decode(state)
-            decompressed = gzip.decompress(compressed)
-            state = json.loads(decompressed.decode('utf-8'), object_hook=spiff_json_object_hook)
-
-        state["spec"] = process
-        state["subprocess_specs"] = subprocesses
-        workflow = serializer.from_dict(state)
+        if specs is None:
+            raise ValueError("Workflow specifications are required to restore this session")
+        definition = codec.deserialize_json(specs)
+        process, children = definition["spec"], definition["subprocess_specs"]
+        if fresh:
+            (dmn_approvals or DmnApprovals(())).check_start([process, *children.values()])
+            workflow = BpmnWorkflow(process, children)
+        else:
+            workflow = codec.from_dict(dict(state, spec=process, subprocess_specs=children))
 
     workflow.script_engine = CustomScriptEngine()
-
-    # Cache the workflow if session_id provided
+    workflow._runner_has_dmn = any(_has_dmn(spec) for spec in (workflow.spec, *workflow.subprocess_specs.values()))
     if session_id:
         _workflow_cache[session_id] = workflow
-
     return workflow
 
 def lazy_loads(workflow):
@@ -847,15 +862,17 @@ def _force_timer_event(task):
     task.task_spec._update(task)
 
 
-def advance_workflow(specs, state, completed_task, strategy_name, start_params, compress_response=False, session_id=None, jump_to_step_idx=None):
+def advance_workflow(specs, state, completed_task, strategy_name, start_params, compress_response=False, session_id=None, jump_to_step_idx=None, *, dmn_approvals=None, cancelled=None):
     # If jumping to a specific step, restore state from step history cache
-    if jump_to_step_idx is not None and session_id and session_id in _step_history_cache:
-        steps = _step_history_cache[session_id]
-        if 0 <= jump_to_step_idx < len(steps):
+    if jump_to_step_idx is not None:
+        steps = _step_history_cache.get(session_id, ())
+        if 0 <= jump_to_step_idx < len(steps) and steps[jump_to_step_idx] is not None:
             state = steps[jump_to_step_idx]
+        elif not state and (dmn_approvals or getattr(_workflow_cache.get(session_id), "_runner_has_dmn", False)):
+            raise ValueError("The saved workflow step is unavailable")
 
     start_data = dict(start_params.get("data", {})) if start_params else {}
-    workflow = hydrate_workflow(specs, state, session_id=session_id)
+    workflow = hydrate_workflow(specs, state, session_id=session_id, dmn_approvals=dmn_approvals, cancelled=cancelled)
     if _EXTERNAL_CONTEXT_KEY in start_data:
         workflow.script_engine.external_context = start_data.pop(_EXTERNAL_CONTEXT_KEY, {})
     if state == {} and start_params:
@@ -884,7 +901,6 @@ def advance_workflow(specs, state, completed_task, strategy_name, start_params, 
 
 def get_tasks(workflow, task_filter):
     tasks = workflow.get_tasks(task_filter=task_filter)
-
     spec_keys = set([
         "name", "description", "manual", "bpmn_id", "bpmn_name",
         "lane", "documentation", "extensions", "typename",
@@ -912,8 +928,9 @@ def get_state(workflow, compress=False):
         str (base64-encoded compressed, if compress=True) or dict (if compress=False)
     """
     state = serializer.to_dict(workflow)
-    state.pop("spec")
-    state.pop("subprocess_specs")
+    if not getattr(workflow, "_runner_has_dmn", False):
+        state.pop("spec")
+        state.pop("subprocess_specs")
 
     if compress:
         json_str = json.dumps(state, cls=SpiffJsonEncoder)
@@ -1000,7 +1017,10 @@ def build_response(workflow, e, compress_response=False, lazy_loads_result=None,
         response["lazy_loads"] = lazy_loads_result if lazy_loads_result is not None else lazy_loads(workflow)
 
     # Return minimal state (for diagram coloring) and step_idx (for navigation)
-    response["state"] = get_minimal_state(workflow)
+    # A cold worker needs the original definitions to tell which subprocesses are new.
+    missing = any(name not in workflow.subprocess_specs for name in response.get("lazy_loads", ()))
+    full_state = serializer.to_dict(workflow) if getattr(workflow, "_runner_has_dmn", False) or missing else None
+    response["state"] = full_state if full_state is not None else get_minimal_state(workflow)
 
     # Cache full state in Python for jump/state surgery operations
     if session_id:
@@ -1008,8 +1028,7 @@ def build_response(workflow, e, compress_response=False, lazy_loads_result=None,
             _step_history_cache[session_id] = []
 
         # Store full state in cache
-        full_state = get_state(workflow, compress=False)
-        _step_history_cache[session_id].append(full_state)
+        _step_history_cache[session_id].append(full_state if full_state is not None else get_state(workflow))
 
         # Cap step history at 64 steps - replace oldest entries with None to reduce memory
         STEP_HISTORY_CAP = 64
