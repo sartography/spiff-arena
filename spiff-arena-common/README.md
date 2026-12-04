@@ -16,7 +16,8 @@ if error:
 step = advance_workflow(specs, {}, None, "greedy", start, dmn_approvals=approvals)
 ```
 
-Reuse the approvals for each call in a session. To resume in a new session,
-load the approvals from trusted settings again and pass the saved specs and
-state. A change to the saved XML, task binding, or output path requires a new
-approval. Calls that omit `dmn_approvals` use the legacy profile.
+Check current reviewer settings when starting a workflow, including a start with cached
+specifications. To resume a saved DMN workflow, pass its full state to `advance_workflow`.
+That state contains the original process definition, DMN XML, profile and write path.
+Project edits and later approval changes apply to new runs. A new standards run requires
+its own matching approval. A pre-project unversioned table retains its legacy behavior.

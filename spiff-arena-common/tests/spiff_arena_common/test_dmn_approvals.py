@@ -40,28 +40,35 @@ def step(specs, state, approvals=None, strategy="greedy", **options):
     return json.loads(advance_workflow(specs, state, None, strategy, start, dmn_approvals=approvals, **options))
 
 
-def test_approved_revision_replaces_seed_on_start_and_cold_restore():
-    approval = record()
-    approvals = DmnApprovals([approval])
+def test_approved_revision_replaces_seed_on_start_and_cold_restore(monkeypatch):
+    from SpiffWorkflow.dmn.engine.standards import StandardsDecision
+    from spiff_arena_common.runner import CustomScriptEngine
+
+    approvals = DmnApprovals([record()])
     specs, err = specs_for(approvals)
     assert err is None
+    assert step(specs, {}, approvals)["result"]["score"] == [2, 9]
     saved = step(specs, {}, approvals, "oneAtATime")["state"]
-    assert saved["dmn_profiles"] == [dict(profile="standards", process="Scoring", task="Score",
-                                          decision="score", sha256=approval["sha256"], output_path=["score"])]
-    for state, runtime in [({}, approvals), (saved, DmnApprovals([approval]))]:
-        result = step(specs, state, runtime)
-        assert result["completed"]
-        assert result["result"] == {"rating": 4, "score": [2, 9], "other": "keep"}
+    task = saved["spec"]["task_specs"]["Score"]
+    assert task["dmn_execution_profile"] == "standards"
+    assert saved["spec"]["dmn_models"][task["dmn_model_ref"]]["xml"] == DMN
 
-    legacy, err = specs_for()
+    edited = DMN.replace(">9<", ">11<")
+    current, err = specs_for(DmnApprovals([record(edited)]), edited)
     assert err is None
-    assert step(legacy, {})["result"]["score"] == [6, 2]
-    with pytest.raises(ValueError):
-        step(specs, saved)
-    with pytest.raises(ValueError):
-        step(legacy, saved, approvals)
-    with pytest.raises(ValueError, match="profile and revision"):
-        step(legacy, saved)
+    feel = StandardsDecision.evaluate
+    calls = []
+    def evaluate(engine, data):
+        calls.append(engine.decision_table.decision_id)
+        return feel(engine, data)
+    monkeypatch.setattr(StandardsDecision, "evaluate", evaluate)
+    def reject_python(*args, **kwargs):
+        pytest.fail("The restored decision called Python")
+    monkeypatch.setattr(CustomScriptEngine, "evaluate", reject_python)
+    for supplied_specs in (None, current):
+        result = step(supplied_specs, saved)
+        assert result["completed"] and result["result"] == {"rating": 4, "score": [2, 9], "other": "keep"}
+    assert calls == ["score", "score"]
 
 
 def test_settings_bind_exact_xml_task_and_output():
@@ -75,6 +82,8 @@ def test_settings_bind_exact_xml_task_and_output():
     assert err is None and step(specs, {}, edited_approval)["result"]["score"] == [2, 11]
 
     old_specs, _ = specs_for(original)
+    with pytest.raises(ValueError, match="Missing DMN approval"):
+        step(old_specs, {})
     for changed in (edited_approval, DmnApprovals([record(output_path=["other"])])):
         with pytest.raises(ValueError):
             step(old_specs, {}, changed)
@@ -86,7 +95,7 @@ def test_settings_bind_exact_xml_task_and_output():
     assert missing is None and "Missing approved Business Rule Task" in err
 
 
-def test_other_process_uses_legacy_and_cached_sessions_cannot_cross_settings():
+def test_other_process_and_active_legacy_runs_keep_their_profile():
     from spiff_arena_common.runner import clear_workflow_cache
 
     approvals = DmnApprovals([record()])
@@ -97,8 +106,7 @@ def test_other_process_uses_legacy_and_cached_sessions_cannot_cross_settings():
     session = "reviewed-session"
     try:
         step(specs, {}, approvals, "oneAtATime", session_id=session)
-        with pytest.raises(ValueError, match="different DMN settings"):
-            step(None, None, session_id=session)
+        assert step(None, None, session_id=session)["result"]["score"] == [2, 9]
         result = step(specs, None, approvals, session_id=session, jump_to_step_idx=0)
         assert result["result"]["score"] == [2, 9]
     finally:
@@ -106,10 +114,10 @@ def test_other_process_uses_legacy_and_cached_sessions_cannot_cross_settings():
 
 
 def test_cancelled_decision_preserves_the_seed():
-    approvals = DmnApprovals([record()], cancelled=lambda: True)
+    approvals = DmnApprovals([record()])
     specs, err = specs_for(approvals)
     assert err is None
-    failure = step(specs, {}, approvals)
+    failure = step(specs, {}, approvals, cancelled=lambda: True)
     assert failure["status"] == "error"
     assert "cancel" in failure["message"].lower()
     assert failure["error_tasks"][0]["data"]["score"] == [6]
@@ -144,9 +152,9 @@ def test_looped_task_checks_the_executable_child_on_restore(loop):
     tasks = serialized["spec"]["task_specs"]
     child = tasks[tasks["Score"]["task_spec"]]
     assert child["dmn_execution_profile"] == "standards"
-    assert child["dmn_revision"] == record()["sha256"]
+    assert child["dmn_model_ref"] in serialized["spec"]["dmn_models"]
     restored = hydrate_workflow(specs, {}, dmn_approvals=approvals)
     assert restored.spec.task_specs[child["name"]].dmnEngine.output_path == ("score",)
-    child["dmn_revision"] = "changed"
+    child["dmn_output_path"] = ["changed"]
     with pytest.raises(ValueError, match="approved revision"):
         hydrate_workflow(json.dumps(serialized), {}, dmn_approvals=approvals)
