@@ -141,7 +141,7 @@ def test_two_tasks_can_use_the_same_decision_with_different_profiles():
     '<multiInstanceLoopCharacteristics isSequential="true"><loopCardinality>1</loopCardinality></multiInstanceLoopCharacteristics>',
     '<multiInstanceLoopCharacteristics isSequential="false"><loopCardinality>1</loopCardinality></multiInstanceLoopCharacteristics>',
 ])
-def test_looped_task_checks_the_executable_child_on_restore(loop):
+def test_looped_task_checks_the_executable_child_at_launch(loop):
     from spiff_arena_common.runner import hydrate_workflow
 
     approvals = DmnApprovals([record()])
@@ -153,8 +153,93 @@ def test_looped_task_checks_the_executable_child_on_restore(loop):
     child = tasks[tasks["Score"]["task_spec"]]
     assert child["dmn_execution_profile"] == "standards"
     assert child["dmn_model_ref"] in serialized["spec"]["dmn_models"]
-    restored = hydrate_workflow(specs, {}, dmn_approvals=approvals)
+    saved = step(specs, {}, approvals, "oneAtATime")["state"]
+    restored = hydrate_workflow(None, saved)
     assert restored.spec.task_specs[child["name"]].dmnEngine.output_path == ("score",)
     child["dmn_output_path"] = ["changed"]
     with pytest.raises(ValueError, match="approved revision"):
         hydrate_workflow(json.dumps(serialized), {}, dmn_approvals=approvals)
+
+
+HOST = """<definitions xmlns="http://www.omg.org/spec/BPMN/20100524/MODEL" targetNamespace="urn:test">
+ <process id="Host" isExecutable="true"><startEvent id="StartHost"/>
+ <callActivity id="Prepare" calledElement="Prep"/><callActivity id="RunScore" calledElement="Scoring"/>
+ <endEvent id="EndHost"/><sequenceFlow id="h1" sourceRef="StartHost" targetRef="Prepare"/>
+ <sequenceFlow id="h2" sourceRef="Prepare" targetRef="RunScore"/>
+ <sequenceFlow id="h3" sourceRef="RunScore" targetRef="EndHost"/></process></definitions>"""
+
+PREP = """<definitions xmlns="http://www.omg.org/spec/BPMN/20100524/MODEL" targetNamespace="urn:test">
+ <process id="Prep" isExecutable="true"><startEvent id="StartPrep"/><subProcess id="Setup">
+ <startEvent id="StartSetup"/><scriptTask id="Mark"><script>prepared = True</script></scriptTask>
+ <endEvent id="EndSetup"/><sequenceFlow id="s1" sourceRef="StartSetup" targetRef="Mark"/>
+ <sequenceFlow id="s2" sourceRef="Mark" targetRef="EndSetup"/></subProcess><endEvent id="EndPrep"/>
+ <sequenceFlow id="p1" sourceRef="StartPrep" targetRef="Setup"/>
+ <sequenceFlow id="p2" sourceRef="Setup" targetRef="EndPrep"/></process></definitions>"""
+
+
+def host_specs(*children, host=HOST, xml=DMN, approvals=None):
+    from spiff_arena_common.runner import specs_from_xml
+
+    files = [("host.bpmn", host), *children, ("score.dmn", xml)]
+    specs, error = specs_from_xml(files, dmn_approvals=approvals)
+    assert error is None
+    return specs
+
+
+@pytest.mark.parametrize("cached", [False, True], ids=["cold", "cached"])
+def test_loads_missing_subprocess_and_keeps_saved_decision(cached):
+    from spiff_arena_common.runner import clear_workflow_cache
+
+    approvals = DmnApprovals([record()])
+    scoring = ("scoring.bpmn", BPMN)
+    original = host_specs(scoring, approvals=approvals)
+    edited = DMN.replace(">9<", ">11<")
+    updated = host_specs(("prep.bpmn", PREP), scoring, xml=edited,
+                         host=HOST.replace('calledElement="Scoring"', 'calledElement="Prep"'),
+                         approvals=DmnApprovals([record(edited)]))
+    session = "lazy-dmn" if cached else None
+    try:
+        paused = step(original, {}, approvals, session_id=session)
+        assert "Prep" in paused["lazy_loads"]
+        state = None if cached else paused["state"]
+        with pytest.raises(ValueError, match="missing subprocess definitions: Prep"):
+            step(original, state, session_id=session)
+        resumed = step(updated, state, session_id=session)
+        assert resumed["status"] == "ok", resumed.get("message")
+        assert resumed["completed"]
+        assert resumed["result"] == {"rating": 4, "score": [2, 9], "other": "keep", "prepared": True}
+        assert set(resumed["state"]["subprocess_specs"]) == {"Prep", "Setup", "Scoring"}
+    finally:
+        if cached:
+            clear_workflow_cache(session)
+
+
+@pytest.mark.parametrize("late_approval", [False, True], ids=["legacy", "standards"])
+def test_decision_subprocess_must_be_present_at_launch(late_approval):
+    prep = ("prep.bpmn", PREP)
+    approvals = DmnApprovals([record()]) if late_approval else None
+    paused = step(host_specs(prep), {})
+    assert "Scoring" in paused["lazy_loads"]
+    updated = host_specs(prep, ("scoring.bpmn", BPMN), approvals=approvals)
+    with pytest.raises(ValueError, match="Scoring.*workflow starts"):
+        step(updated, paused["state"], approvals)
+
+
+def test_rejected_nested_decision_leaves_the_cached_workflow_ready_to_retry():
+    from spiff_arena_common.runner import clear_workflow_cache
+
+    scoring = ("scoring.bpmn", BPMN)
+    approvals = DmnApprovals([record()])
+    nested = HOST.replace('id="Host"', 'id="Prep"').replace('calledElement="Prep"', 'calledElement="Late"')
+    late = ("late.bpmn", BPMN.replace('id="Scoring"', 'id="Late"'))
+    session = "nested-lazy-dmn"
+    try:
+        paused = step(host_specs(scoring, approvals=approvals), {}, approvals, session_id=session)
+        assert "Prep" in paused["lazy_loads"]
+        with pytest.raises(ValueError, match="Late.*workflow starts"):
+            step(host_specs(("prep.bpmn", nested), scoring, late), None, session_id=session)
+        resumed = step(host_specs(("prep.bpmn", PREP), scoring), None, session_id=session)
+        assert resumed["completed"] and resumed["result"]["prepared"]
+        assert resumed["result"]["score"] == [2, 9]
+    finally:
+        clear_workflow_cache(session)

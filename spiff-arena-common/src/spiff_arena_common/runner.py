@@ -51,6 +51,7 @@ from SpiffWorkflow.bpmn.exceptions import WorkflowTaskException  # noqa: E402
 from SpiffWorkflow.bpmn.serializer import DefaultRegistry  # noqa: E402
 from SpiffWorkflow.bpmn.specs.event_definitions.timer import TimerEventDefinition  # noqa: E402
 from SpiffWorkflow.bpmn.specs.mixins.multiinstance_task import LoopTask  # noqa: E402
+from SpiffWorkflow.bpmn.specs.mixins.subworkflow_task import SubWorkflowTask  # noqa: E402
 from SpiffWorkflow.bpmn.parser.util import full_tag  # noqa: E402
 from SpiffWorkflow.bpmn.script_engine import PythonScriptEngine, TaskDataEnvironment  # noqa: E402
 from SpiffWorkflow.bpmn.serializer.workflow import BpmnWorkflowSerializer  # noqa: E402
@@ -454,10 +455,39 @@ def specs_from_xml(files, *, dmn_approvals=None):
 
     return json.dumps(workflow_specs_dct, cls=SpiffJsonEncoder), None
 
+
+def _has_dmn(spec):
+    return any(hasattr(task, "dmnEngine") for task in spec.task_specs.values())
+
+
+def _load_requested_subprocesses(workflow, specs):
+    """Install the requested call trees only after all supplied children pass the launch rule."""
+    if specs is None:
+        return
+    needed = set(lazy_loads(workflow)).difference(workflow.subprocess_specs)
+    if not needed:
+        return
+    supplied = json.loads(specs)["subprocess_specs"]
+    if needed.isdisjoint(supplied):
+        raise ValueError("Supply the missing subprocess definitions: " + ", ".join(sorted(needed)))
+    additions = {}
+    while needed:
+        name = needed.pop()
+        if name in workflow.subprocess_specs or name in additions or name not in supplied:
+            continue
+        child = serializer.from_dict(supplied[name])
+        if _has_dmn(child):
+            raise ValueError(f"DMN subprocess '{name}' must be supplied when the workflow starts")
+        additions[name] = child
+        needed.update(task.spec for task in child.task_specs.values() if isinstance(task, SubWorkflowTask))
+    workflow.subprocess_specs.update(additions)
+
+
 def hydrate_workflow(specs, state, session_id=None, *, dmn_approvals=None, cancelled=None):
-    """Check approvals at launch. A resumable DMN checkpoint owns its complete definition."""
+    """Check approvals at launch. Resume with the saved decisions."""
     cached = _workflow_cache.get(session_id)
     if cached is not None and state is None:
+        _load_requested_subprocesses(cached, specs)
         return cached
 
     if isinstance(state, str):
@@ -478,6 +508,7 @@ def hydrate_workflow(specs, state, session_id=None, *, dmn_approvals=None, cance
                           all(set(t) == {"task_spec", "state"} for t in state["tasks"].values()))
     if not fresh and "spec" in state:
         workflow = codec.from_dict(state)
+        _load_requested_subprocesses(workflow, specs)
     else:
         if specs is None:
             raise ValueError("Workflow specifications are required to restore this session")
@@ -490,10 +521,7 @@ def hydrate_workflow(specs, state, session_id=None, *, dmn_approvals=None, cance
             workflow = codec.from_dict(dict(state, spec=process, subprocess_specs=children))
 
     workflow.script_engine = CustomScriptEngine()
-    workflow._runner_has_dmn = any(
-        hasattr(task, "dmnEngine") for spec in (workflow.spec, *workflow.subprocess_specs.values())
-        for task in spec.task_specs.values()
-    )
+    workflow._runner_has_dmn = any(_has_dmn(spec) for spec in (workflow.spec, *workflow.subprocess_specs.values()))
     if session_id:
         _workflow_cache[session_id] = workflow
     return workflow
@@ -989,8 +1017,9 @@ def build_response(workflow, e, compress_response=False, lazy_loads_result=None,
         response["lazy_loads"] = lazy_loads_result if lazy_loads_result is not None else lazy_loads(workflow)
 
     # Return minimal state (for diagram coloring) and step_idx (for navigation)
-    # A DMN checkpoint must also resume in a new worker after the project files change.
-    full_state = get_state(workflow) if getattr(workflow, "_runner_has_dmn", False) else None
+    # A cold worker needs the original definitions to tell which subprocesses are new.
+    missing = any(name not in workflow.subprocess_specs for name in response.get("lazy_loads", ()))
+    full_state = serializer.to_dict(workflow) if getattr(workflow, "_runner_has_dmn", False) or missing else None
     response["state"] = full_state if full_state is not None else get_minimal_state(workflow)
 
     # Cache full state in Python for jump/state surgery operations

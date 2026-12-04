@@ -21,3 +21,8 @@ specifications. To resume a saved DMN workflow, pass its full state to `advance_
 That state contains the original process definition, DMN XML, profile and write path.
 Project edits and later approval changes apply to new runs. A new standards run requires
 its own matching approval. A pre-project unversioned table retains its legacy behavior.
+
+Supply each subprocess that contains a Business Rule Task when the workflow starts.
+This applies to both DMN profiles. The runner can load other subprocesses on demand.
+If a required DMN subprocess was absent at launch, the runner identifies it in an
+error. Start a new run with that subprocess included.
