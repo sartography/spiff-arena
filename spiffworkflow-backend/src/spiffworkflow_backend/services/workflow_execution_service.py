@@ -524,7 +524,14 @@ class TaskModelSavingDelegate(EngineStepDelegate):
         )
         for waiting_spiff_task in unfinished_spiff_tasks:
             self.task_service.update_task_model_with_spiff_task(waiting_spiff_task)
-        self.task_service.save_parents_missing_child_links(unfinished_spiff_tasks)
+        # Tasks completed in this run can also be new children, e.g. an event subprocess that ran to its end.
+        run_started_at = self.task_service.run_started_at
+        completed_this_run = (
+            []
+            if run_started_at is None
+            else bpmn_process_instance.get_tasks(state=TaskState.COMPLETED, updated_ts=run_started_at)
+        )
+        self.task_service.save_parents_missing_child_links(unfinished_spiff_tasks + completed_this_run)
 
         reported_removed_spiff_tasks = list(self.removed_spiff_tasks.values())
         self.removed_spiff_tasks.clear()

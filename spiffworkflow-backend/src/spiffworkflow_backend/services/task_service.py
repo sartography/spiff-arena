@@ -207,11 +207,14 @@ class TaskService:
                 )
 
     def save_parents_missing_child_links(self, spiff_tasks: list[SpiffTask]) -> None:
-        """Save each parent whose stored children do not list the given task.
+        """Add each given task to its parent's stored children when the link is missing.
 
         A signal or message that starts an event subprocess adds the subprocess task as a new child of
         the workflow's Start task, which completed long ago and so is not otherwise saved again.
         Without this, the saved tree loses the subprocess when the instance is loaded.
+
+        Only the children list is changed. Completed tasks load without their data, so reserializing
+        the parent would replace its stored data with an empty dict.
         """
         for spiff_task in spiff_tasks:
             parent = spiff_task.parent
@@ -221,8 +224,14 @@ class TaskService:
             parent_task_model = self.task_models.get(parent_guid) or self.find_existing_task_model(parent_guid)
             if parent_task_model is None:
                 continue
-            if str(spiff_task.id) not in parent_task_model.properties_json.get("children", []):
-                self.update_task_model_with_spiff_task(parent, store_process_instance_events=False)
+            children = parent_task_model.properties_json.get("children") or []
+            child_guid = str(spiff_task.id)
+            if child_guid in children:
+                continue
+            new_properties_json = copy.copy(parent_task_model.properties_json)
+            new_properties_json["children"] = [*children, child_guid]
+            parent_task_model.properties_json = new_properties_json
+            self.task_models[parent_guid] = parent_task_model
 
     def sync_parents_for_deleted_spiff_tasks(
         self,
