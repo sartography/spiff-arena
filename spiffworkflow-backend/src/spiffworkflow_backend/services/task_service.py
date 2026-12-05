@@ -501,8 +501,12 @@ class TaskService:
         task_model = self.task_model_mapping.get(task_guid)
         cached_model_has_identity = task_model is not None and sqlalchemy_inspect(task_model).has_identity
         if self._should_query_task_models and not cached_model_has_identity:
-            persisted_task_model = TaskModel.query.filter_by(guid=task_guid).first()
-            if persisted_task_model is not None:
+            # Not autoflushing keeps this lookup from writing other pending changes, such as a milestone just set
+            # on the process instance, which would hold a write lock while the next task runs. Task models are
+            # saved with bulk_save_objects, so the only pending task model changes are deletions; skip those rows.
+            with db.session.no_autoflush:
+                persisted_task_model = TaskModel.query.filter_by(guid=task_guid).first()
+            if persisted_task_model is not None and persisted_task_model not in db.session.deleted:
                 task_model = persisted_task_model
         return task_model
 

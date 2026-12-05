@@ -1,0 +1,28 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<bpmn:definitions xmlns:bpmn="http://www.omg.org/spec/BPMN/20100524/MODEL" xmlns:spiffworkflow="http://spiffworkflow.org/bpmn/schema/1.0/core" id="Definitions_milestone_failure" targetNamespace="http://bpmn.io/schema/bpmn">
+  <bpmn:message id="broken_message" name="Broken Message">
+    <bpmn:extensionElements>
+      <spiffworkflow:messagePayload>{"value": variable_that_does_not_exist}</spiffworkflow:messagePayload>
+    </bpmn:extensionElements>
+  </bpmn:message>
+  <bpmn:process id="Process_milestone_failure" isExecutable="true">
+    <bpmn:startEvent id="StartEvent_1">
+      <bpmn:outgoing>f1</bpmn:outgoing>
+    </bpmn:startEvent>
+    <bpmn:intermediateThrowEvent id="good_milestone" name="GoodMilestone">
+      <bpmn:incoming>f1</bpmn:incoming>
+      <bpmn:outgoing>f2</bpmn:outgoing>
+    </bpmn:intermediateThrowEvent>
+    <bpmn:intermediateThrowEvent id="broken_milestone" name="BrokenMilestone">
+      <bpmn:incoming>f2</bpmn:incoming>
+      <bpmn:outgoing>f3</bpmn:outgoing>
+      <bpmn:messageEventDefinition id="broken_message_definition" messageRef="broken_message" />
+    </bpmn:intermediateThrowEvent>
+    <bpmn:endEvent id="EndEvent_1">
+      <bpmn:incoming>f3</bpmn:incoming>
+    </bpmn:endEvent>
+    <bpmn:sequenceFlow id="f1" sourceRef="StartEvent_1" targetRef="good_milestone" />
+    <bpmn:sequenceFlow id="f2" sourceRef="good_milestone" targetRef="broken_milestone" />
+    <bpmn:sequenceFlow id="f3" sourceRef="broken_milestone" targetRef="EndEvent_1" />
+  </bpmn:process>
+</bpmn:definitions>

@@ -1,0 +1,61 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<bpmn:definitions xmlns:bpmn="http://www.omg.org/spec/BPMN/20100524/MODEL" xmlns:spiffworkflow="http://spiffworkflow.org/bpmn/schema/1.0/core" id="Definitions_milestone_timing" targetNamespace="http://bpmn.io/schema/bpmn">
+  <bpmn:process id="Process_milestone_timing" isExecutable="true">
+    <bpmn:startEvent id="StartEvent_1">
+      <bpmn:outgoing>f1</bpmn:outgoing>
+    </bpmn:startEvent>
+    <bpmn:userTask id="form_one">
+      <bpmn:incoming>f1</bpmn:incoming>
+      <bpmn:outgoing>f2</bpmn:outgoing>
+    </bpmn:userTask>
+    <bpmn:intermediateThrowEvent id="first_form_done" name="FirstFormDone">
+      <bpmn:incoming>f2</bpmn:incoming>
+      <bpmn:outgoing>f3</bpmn:outgoing>
+    </bpmn:intermediateThrowEvent>
+    <bpmn:scriptTask id="script_after_first">
+      <bpmn:incoming>f3</bpmn:incoming>
+      <bpmn:outgoing>f4</bpmn:outgoing>
+      <bpmn:script>m_script_after_first = last_milestone()</bpmn:script>
+    </bpmn:scriptTask>
+    <bpmn:userTask id="form_two">
+      <bpmn:extensionElements>
+        <spiffworkflow:preScript>m_form_two_pre = last_milestone()</spiffworkflow:preScript>
+        <spiffworkflow:postScript>m_form_two_post = last_milestone()</spiffworkflow:postScript>
+      </bpmn:extensionElements>
+      <bpmn:incoming>f4</bpmn:incoming>
+      <bpmn:outgoing>f5</bpmn:outgoing>
+    </bpmn:userTask>
+    <bpmn:intermediateThrowEvent id="second_form_done" name="SecondFormDone">
+      <bpmn:incoming>f5</bpmn:incoming>
+      <bpmn:outgoing>f6</bpmn:outgoing>
+    </bpmn:intermediateThrowEvent>
+    <bpmn:scriptTask id="script_after_second">
+      <bpmn:incoming>f6</bpmn:incoming>
+      <bpmn:outgoing>f7</bpmn:outgoing>
+      <bpmn:script>m_script_after_second = last_milestone()</bpmn:script>
+    </bpmn:scriptTask>
+    <bpmn:intermediateThrowEvent id="third_milestone" name="ThirdMilestone">
+      <bpmn:incoming>f7</bpmn:incoming>
+      <bpmn:outgoing>f8</bpmn:outgoing>
+    </bpmn:intermediateThrowEvent>
+    <bpmn:userTask id="form_three">
+      <bpmn:extensionElements>
+        <spiffworkflow:preScript>m_form_three_pre = last_milestone()</spiffworkflow:preScript>
+      </bpmn:extensionElements>
+      <bpmn:incoming>f8</bpmn:incoming>
+      <bpmn:outgoing>f9</bpmn:outgoing>
+    </bpmn:userTask>
+    <bpmn:endEvent id="EndEvent_1">
+      <bpmn:incoming>f9</bpmn:incoming>
+    </bpmn:endEvent>
+    <bpmn:sequenceFlow id="f1" sourceRef="StartEvent_1" targetRef="form_one" />
+    <bpmn:sequenceFlow id="f2" sourceRef="form_one" targetRef="first_form_done" />
+    <bpmn:sequenceFlow id="f3" sourceRef="first_form_done" targetRef="script_after_first" />
+    <bpmn:sequenceFlow id="f4" sourceRef="script_after_first" targetRef="form_two" />
+    <bpmn:sequenceFlow id="f5" sourceRef="form_two" targetRef="second_form_done" />
+    <bpmn:sequenceFlow id="f6" sourceRef="second_form_done" targetRef="script_after_second" />
+    <bpmn:sequenceFlow id="f7" sourceRef="script_after_second" targetRef="third_milestone" />
+    <bpmn:sequenceFlow id="f8" sourceRef="third_milestone" targetRef="form_three" />
+    <bpmn:sequenceFlow id="f9" sourceRef="form_three" targetRef="EndEvent_1" />
+  </bpmn:process>
+</bpmn:definitions>

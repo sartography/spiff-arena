@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<bpmn:definitions xmlns:bpmn="http://www.omg.org/spec/BPMN/20100524/MODEL" id="Definitions_milestone_output_failure" targetNamespace="http://bpmn.io/schema/bpmn">
+  <bpmn:process id="Process_milestone_output_failure" isExecutable="true">
+    <bpmn:dataObject id="missing_value" />
+    <bpmn:startEvent id="broken_start" name="BrokenStart">
+      <bpmn:outgoing>f1</bpmn:outgoing>
+      <bpmn:dataOutputAssociation id="out_1">
+        <bpmn:targetRef>missing_value_ref</bpmn:targetRef>
+      </bpmn:dataOutputAssociation>
+    </bpmn:startEvent>
+    <bpmn:dataObjectReference id="missing_value_ref" dataObjectRef="missing_value" />
+    <bpmn:endEvent id="EndEvent_1">
+      <bpmn:incoming>f1</bpmn:incoming>
+    </bpmn:endEvent>
+    <bpmn:sequenceFlow id="f1" sourceRef="broken_start" targetRef="EndEvent_1" />
+  </bpmn:process>
+</bpmn:definitions>

@@ -3,6 +3,7 @@ from __future__ import annotations
 import concurrent.futures
 import cProfile
 import sys
+import threading
 import time
 from abc import abstractmethod
 from collections.abc import Callable
@@ -145,6 +146,9 @@ class EngineStepDelegate:
     @abstractmethod
     def last_completed_spiff_task(self) -> SpiffTask | None:
         pass
+
+    def end_run(self) -> None:  # noqa: B027 - optional hook; runs after every run, even a failed one
+        """Release anything the delegate attached to the workflow during the run."""
 
 
 class ExecutionStrategy:
@@ -413,6 +417,14 @@ class TaskModelSavingDelegate(EngineStepDelegate):
         self.spiff_tasks_to_process: set[UUID] = set()
         self.spiff_task_timestamps: dict[UUID, StartAndEndTimes] = {}
         self.removed_spiff_tasks: dict[UUID, SpiffTask] = {}
+        # milestone tasks about to run, and the task specs whose completed_event we listen to for them
+        self._pending_milestone_task_ids: set[UUID] = set()
+        self._milestone_specs: set[Any] = set()
+        # Milestones completed in worker threads (parallel steps), applied on the owner thread. The process
+        # instance model belongs to the owner thread's database session, so workers must not write to it.
+        self._owner_thread = threading.get_ident()
+        self._staged_milestones: list[tuple[str, str]] = []
+        self._staged_milestones_lock = threading.Lock()
 
         self.task_service = TaskService(
             process_instance=self.process_instance,
@@ -429,6 +441,16 @@ class TaskModelSavingDelegate(EngineStepDelegate):
             self.current_task_start_in_seconds = time.time()
 
         KKVDataStore.add_data_store_getters_to_spiff_task(spiff_task)
+
+        # The milestone is set when the event completes, from its spec's completed_event. That fires after the
+        # event's own work and before the tasks after it are readied, which runs their pre-scripts. Setting it
+        # in did_complete_task would be too late: those pre-scripts would see the previous milestone.
+        if self._milestone_for_task(spiff_task) is not None:
+            self._pending_milestone_task_ids.add(spiff_task.id)
+            spec = spiff_task.task_spec
+            if spec not in self._milestone_specs:
+                spec.completed_event.connect(self._on_milestone_completed)
+                self._milestone_specs.add(spec)
 
         if self.secondary_engine_step_delegate:
             self.secondary_engine_step_delegate.will_complete_task(spiff_task)
@@ -460,23 +482,17 @@ class TaskModelSavingDelegate(EngineStepDelegate):
             "process_instance_id": self.process_instance.id,
             "metadata": metadata,
         }
-        if (
-            spiff_task.task_spec.__class__.__name__ in ["StartEvent", "EndEvent", "IntermediateThrowEvent"]
-            and spiff_task.task_spec.bpmn_name is not None
-        ):
-            self.process_instance.last_milestone_bpmn_name = spiff_task.task_spec.bpmn_name
-            self.process_instance.last_milestone_bpmn_identifier = spiff_task.task_spec.name
+        # the milestone itself was set by _on_milestone_completed
+        if spiff_task.id in self._pending_milestone_task_ids and spiff_task.state == TaskState.COMPLETED:
+            # completed without the completed_event callback (a SpiffWorkflow change?): record it late, and say so
+            current_app.logger.warning(f"Milestone {spiff_task.task_spec.name} completed without completed_event")
+            self._on_milestone_completed(spiff_task.workflow, spiff_task)
+        self._pending_milestone_task_ids.discard(spiff_task.id)
+        self._apply_staged_milestones()
+        if self._is_named_milestone(spiff_task):
             log_extras["milestone"] = spiff_task.task_spec.bpmn_name
             if current_app.config.get("SPIFFWORKFLOW_BACKEND_LOG_MILESTONES"):
                 current_app.logger.info(f"Milestone completed: {spiff_task.task_spec.bpmn_name}", extra={"extras": log_extras})
-        elif spiff_task.workflow.parent_task_id is None:
-            # if parent_task_id is None then this should be the top level process
-            if spiff_task.task_spec.__class__.__name__ == "EndEvent":
-                self.process_instance.last_milestone_bpmn_name = "Completed"
-                self.process_instance.last_milestone_bpmn_identifier = spiff_task.task_spec.name
-            elif spiff_task.task_spec.__class__.__name__ == "StartEvent":
-                self.process_instance.last_milestone_bpmn_name = "Started"
-                self.process_instance.last_milestone_bpmn_identifier = spiff_task.task_spec.name
 
         LoggingService.log_event(ProcessInstanceEventType.task_completed.value, log_extras)
         self.process_instance.task_updated_at_in_seconds = round(time.time())
@@ -504,6 +520,10 @@ class TaskModelSavingDelegate(EngineStepDelegate):
             self.secondary_engine_step_delegate.did_remove_task(workflow, spiff_task)
 
     def add_object_to_db_session(self, bpmn_process_instance: BpmnWorkflow) -> None:
+        # runs on every exit from a run, including errors
+        self._apply_staged_milestones()
+        self._disconnect_milestone_specs()
+
         # NOTE: process-all-tasks: All tests pass with this but it's less efficient and would be nice to replace
         # excludes COMPLETED. the others were required to get PP1 to go to completion.
         # process FUTURE tasks because Boundary events are not processed otherwise.
@@ -545,10 +565,71 @@ class TaskModelSavingDelegate(EngineStepDelegate):
             self.secondary_engine_step_delegate.add_object_to_db_session(bpmn_process_instance)
 
     def after_engine_steps(self, bpmn_process_instance: BpmnWorkflow) -> None:
-        pass
+        self._apply_staged_milestones()
+        self._disconnect_milestone_specs()
 
     def on_exception(self, bpmn_process_instance: BpmnWorkflow) -> None:
         self.after_engine_steps(bpmn_process_instance)
+
+    @staticmethod
+    def _is_named_milestone(spiff_task: SpiffTask) -> bool:
+        return (
+            spiff_task.task_spec.__class__.__name__ in ["StartEvent", "EndEvent", "IntermediateThrowEvent"]
+            and spiff_task.task_spec.bpmn_name is not None
+        )
+
+    @classmethod
+    def _milestone_for_task(cls, spiff_task: SpiffTask) -> str | None:
+        if cls._is_named_milestone(spiff_task):
+            return str(spiff_task.task_spec.bpmn_name)
+        # if parent_task_id is None then this should be the top level process
+        if spiff_task.workflow.parent_task_id is None:
+            if spiff_task.task_spec.__class__.__name__ == "EndEvent":
+                return "Completed"
+            if spiff_task.task_spec.__class__.__name__ == "StartEvent":
+                return "Started"
+        return None
+
+    def _on_milestone_completed(self, _workflow: Any, spiff_task: SpiffTask) -> None:
+        """Called by SpiffWorkflow when a milestone event completes, before the tasks after it are readied.
+
+        Returns None: a callback that returns a value stops SpiffWorkflow from calling later callbacks.
+        """
+        if spiff_task.id not in self._pending_milestone_task_ids:
+            return
+        self._pending_milestone_task_ids.discard(spiff_task.id)
+        milestone = self._milestone_for_task(spiff_task)
+        if milestone is None:
+            return
+        if threading.get_ident() == self._owner_thread:
+            self._set_milestone(milestone, spiff_task.task_spec.name)
+        else:
+            with self._staged_milestones_lock:
+                self._staged_milestones.append((milestone, spiff_task.task_spec.name))
+
+    def _set_milestone(self, name: str, identifier: str) -> None:
+        self.process_instance.last_milestone_bpmn_name = name
+        self.process_instance.last_milestone_bpmn_identifier = identifier
+
+    def _apply_staged_milestones(self) -> None:
+        if threading.get_ident() != self._owner_thread:
+            return  # only the owner thread may write to the process instance; it applies them later
+        with self._staged_milestones_lock:
+            staged, self._staged_milestones = self._staged_milestones, []
+        for name, identifier in staged:  # in completion order; the last one wins
+            self._set_milestone(name, identifier)
+
+    def end_run(self) -> None:
+        self._disconnect_milestone_specs()
+        if self.secondary_engine_step_delegate:
+            self.secondary_engine_step_delegate.end_run()
+
+    def _disconnect_milestone_specs(self) -> None:
+        for spec in self._milestone_specs:
+            if spec.completed_event.is_connected(self._on_milestone_completed):
+                spec.completed_event.disconnect(self._on_milestone_completed)
+        self._milestone_specs = set()
+        self._pending_milestone_task_ids = set()
 
     def get_guid_to_db_object_mappings(self) -> tuple[dict[str, TaskModel], dict[str, BpmnProcessModel]]:
         return self.task_service.get_guid_to_db_object_mappings()
@@ -778,6 +859,7 @@ class WorkflowExecutionService:
                             self.schedule_waiting_timer_events()
             finally:
                 task_removed_event.disconnect(self.execution_strategy.delegate.did_remove_task)
+                self.execution_strategy.delegate.end_run()
 
     def refresh_due_service_task_retries(self) -> None:
         current_time = round(time.time())
