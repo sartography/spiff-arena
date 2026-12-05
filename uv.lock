@@ -505,7 +505,7 @@ wheels = [
 
 [[package]]
 name = "spiff-arena-common"
-version = "0.1.53"
+version = "0.1.54"
 source = { editable = "spiff-arena-common" }
 dependencies = [
     { name = "jinja2" },
@@ -525,20 +525,20 @@ requires-dist = [
     { name = "jsonschema", specifier = "==4.26.0" },
     { name = "pytest", marker = "extra == 'test'" },
     { name = "pytz", specifier = ">=2025.2" },
-    { name = "spiffworkflow", specifier = "==3.2.1a1796473291" },
+    { name = "spiffworkflow", specifier = "==3.2.1a1796493129" },
 ]
 provides-extras = ["test"]
 
 [[package]]
 name = "spiffworkflow"
-version = "3.2.1a1796473291"
+version = "3.2.1a1796493129"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "lxml" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/49/e4/8791aa6766c5e38187abbb1142977b408dcd919c0702b0b1ff784dd51f33/spiffworkflow-3.2.1a1796473291.tar.gz", hash = "sha256:a97a51dd881ef981c388704d242b001346f24b84de6157996a6634f07015264a", size = 167378, upload-time = "2026-12-05T12:21:48.857Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/94/44/8e86c6487bce67c319364051b564bfb5e2e0a736f9ac029d7f1617365234/spiffworkflow-3.2.1a1796493129.tar.gz", hash = "sha256:ff4e4e26663fb1340409f93beca6e7d75ed553d0b807bfda742d5c305d765001", size = 171410, upload-time = "2026-12-05T17:52:23.833Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/42/df/77f8bb89cdb4217db32c4eed01fe99f7beecd8744707f60c4f87bc78451c/spiffworkflow-3.2.1a1796473291-py3-none-any.whl", hash = "sha256:119af6d980c46cbc2d9b8f1a111aaf89dca73dc33c45f38d390bbe3667cb34c6", size = 300724, upload-time = "2026-12-05T12:21:46.666Z" },
+    { url = "https://files.pythonhosted.org/packages/81/f8/f57437902eb43ef74b3eafe6be701936f0a0d74da9a9e6b59374c05460b6/spiffworkflow-3.2.1a1796493129-py3-none-any.whl", hash = "sha256:eb996460a93b06914b09f9bcb70a71b6b97a0cc0eb0eed56c0d9c0fac30eff9d", size = 305429, upload-time = "2026-12-05T17:52:22.788Z" },
 ]
 
 [[package]]
