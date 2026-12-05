@@ -691,17 +691,29 @@ def unique_milestone_name_list(
 
 
 def _send_bpmn_event(process_instance: ProcessInstanceModel, body: dict) -> Response:
+    event_type = body.get("typename")
+    event_name = body.get("name")
     try:
         with ProcessInstanceQueueService.dequeued(process_instance):
             ProcessInstanceMigrator.run(process_instance)
             runtime = ProcessInstanceRuntime(process_instance)
-            runtime.send_bpmn_event(body)
+            accepted = runtime.send_bpmn_event(body)
     except (
         ProcessInstanceIsNotEnqueuedError,
         ProcessInstanceIsAlreadyLockedError,
     ) as e:
         ErrorHandlingService.handle_error(process_instance, e)
         raise e
+
+    # Raise after the lock is released: this is a caller error, not an error in the process instance.
+    if not accepted:
+        is_signal = event_type == "SignalEventDefinition"
+        kind = "signal" if is_signal else "event"
+        raise ApiError(
+            error_code="signal_not_accepted" if is_signal else "bpmn_event_not_accepted",
+            message=f"Process instance {process_instance.id} is not waiting for {kind} '{event_name}'.",
+            status_code=400,
+        )
 
     task = ProcessInstanceService.spiff_task_to_api_task(runtime, runtime.next_task())
     return make_response(jsonify(task), 200)

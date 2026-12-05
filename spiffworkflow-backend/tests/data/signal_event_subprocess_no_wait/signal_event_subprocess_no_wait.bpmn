@@ -1,0 +1,45 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<bpmn:definitions xmlns:bpmn="http://www.omg.org/spec/BPMN/20100524/MODEL" id="Definitions_signal_event_subprocess_no_wait" targetNamespace="http://bpmn.io/schema/bpmn">
+  <bpmn:process id="Process_signal_event_subprocess_no_wait" isExecutable="true">
+    <bpmn:startEvent id="StartEvent_1">
+      <bpmn:outgoing>Flow_to_choose</bpmn:outgoing>
+    </bpmn:startEvent>
+    <bpmn:sequenceFlow id="Flow_to_choose" sourceRef="StartEvent_1" targetRef="choose_path" />
+    <bpmn:manualTask id="choose_path" name="Choose path">
+      <bpmn:incoming>Flow_to_choose</bpmn:incoming>
+      <bpmn:outgoing>Flow_to_throw</bpmn:outgoing>
+    </bpmn:manualTask>
+    <bpmn:sequenceFlow id="Flow_to_throw" sourceRef="choose_path" targetRef="throw_path_chosen" />
+    <bpmn:intermediateThrowEvent id="throw_path_chosen">
+      <bpmn:incoming>Flow_to_throw</bpmn:incoming>
+      <bpmn:outgoing>Flow_to_confirm</bpmn:outgoing>
+      <bpmn:signalEventDefinition id="SignalEventDefinition_throw" signalRef="PathChosen" />
+    </bpmn:intermediateThrowEvent>
+    <bpmn:sequenceFlow id="Flow_to_confirm" sourceRef="throw_path_chosen" targetRef="confirm" />
+    <bpmn:manualTask id="confirm" name="Confirm">
+      <bpmn:incoming>Flow_to_confirm</bpmn:incoming>
+      <bpmn:outgoing>Flow_to_end</bpmn:outgoing>
+    </bpmn:manualTask>
+    <bpmn:sequenceFlow id="Flow_to_end" sourceRef="confirm" targetRef="EndEvent_1" />
+    <bpmn:endEvent id="EndEvent_1">
+      <bpmn:incoming>Flow_to_end</bpmn:incoming>
+    </bpmn:endEvent>
+    <bpmn:subProcess id="signal_listener" triggeredByEvent="true">
+      <bpmn:startEvent id="path_chosen_start" isInterrupting="false">
+        <bpmn:outgoing>Flow_to_handle</bpmn:outgoing>
+        <bpmn:signalEventDefinition id="SignalEventDefinition_start" signalRef="PathChosen" />
+      </bpmn:startEvent>
+      <bpmn:sequenceFlow id="Flow_to_handle" sourceRef="path_chosen_start" targetRef="handle_signal" />
+      <bpmn:scriptTask id="handle_signal" name="Handle signal">
+        <bpmn:incoming>Flow_to_handle</bpmn:incoming>
+        <bpmn:outgoing>Flow_to_listener_end</bpmn:outgoing>
+        <bpmn:script>handled = True</bpmn:script>
+      </bpmn:scriptTask>
+      <bpmn:sequenceFlow id="Flow_to_listener_end" sourceRef="handle_signal" targetRef="listener_end" />
+      <bpmn:endEvent id="listener_end">
+        <bpmn:incoming>Flow_to_listener_end</bpmn:incoming>
+      </bpmn:endEvent>
+    </bpmn:subProcess>
+  </bpmn:process>
+  <bpmn:signal id="PathChosen" name="PathChosen" />
+</bpmn:definitions>

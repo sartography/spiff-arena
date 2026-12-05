@@ -2713,6 +2713,8 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/Task"
+        "400":
+          description: No task is waiting for the event. error_code is signal_not_accepted for a signal, else bpmn_event_not_accepted.
 
   /task-complete/{modified_process_model_identifier}/{process_instance_id}/{task_guid}:
     parameters:
@@ -3206,6 +3208,8 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/Task"
+        "400":
+          description: No task is waiting for the signal. error_code is signal_not_accepted.
 
   /message-models:
     get:

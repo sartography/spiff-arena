@@ -2562,6 +2562,54 @@ class TestProcessApi(BaseTest):
         # and only printed out the test name.
         assert response.status_code == 404
 
+    def test_send_event_returns_400_when_no_task_waits_for_the_event(
+        self,
+        app: Flask,
+        client: TestClient,
+        with_db_and_bpmn_file_cleanup: None,
+        with_super_admin_user: UserModel,
+    ) -> None:
+        process_model = self.create_group_and_model_with_bpmn(
+            client=client,
+            user=with_super_admin_user,
+            process_group_id="test_group",
+            process_model_id="process_navigation",
+            bpmn_file_name="process_navigation.bpmn",
+            bpmn_file_location="process_navigation",
+        )
+        headers = self.logged_in_headers(with_super_admin_user)
+        response = self.create_process_instance_from_process_model_id_with_api(client, process_model.id, headers)
+        process_instance_id = response.json()["id"]
+        modified_process_model_id = self.modify_process_identifier_for_path_param(process_model.id)
+        client.post(f"/v1.0/process-instances/{modified_process_model_id}/{process_instance_id}/run", headers=headers, json={})
+        status_before = ProcessInstanceModel.query.filter_by(id=process_instance_id).one().status
+
+        response = client.post(
+            f"/v1.0/send-event/{modified_process_model_id}/{process_instance_id}",
+            headers=self.logged_in_headers(with_super_admin_user, additional_headers={"Content-Type": "application/json"}),
+            json={"name": "nobody_waits_for_this", "typename": "SignalEventDefinition"},
+        )
+        assert response.status_code == 400
+        assert response.json()["error_code"] == "signal_not_accepted"
+
+        response = client.post(
+            f"/v1.0/send-event/{modified_process_model_id}/{process_instance_id}",
+            headers=self.logged_in_headers(with_super_admin_user, additional_headers={"Content-Type": "application/json"}),
+            json={
+                "name": "nobody_waits_for_this",
+                "typename": "MessageEventDefinition",
+                "correlation_properties": [],
+                "expression": None,
+                "payload": {},
+            },
+        )
+        assert response.status_code == 400
+        assert response.json()["error_code"] == "bpmn_event_not_accepted"
+
+        # A caller error does not put the process instance into an error state.
+        process_instance = ProcessInstanceModel.query.filter_by(id=process_instance_id).one()
+        assert process_instance.status == status_before
+
     def test_send_event(
         self,
         app: Flask,
