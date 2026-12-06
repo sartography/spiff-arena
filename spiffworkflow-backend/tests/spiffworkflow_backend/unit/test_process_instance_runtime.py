@@ -1711,8 +1711,7 @@ class TestProcessInstanceRuntime(BaseTest):
             process_instance, include_completed_subprocesses=True, include_task_data_for_completed_tasks=True
         )
         bpmn_process_dict_after = runtime.serialize()
-        self.round_last_state_change(bpmn_process_dict_after)
-        self.round_last_state_change(bpmn_process_dict_initial)
+        self.align_last_state_change(bpmn_process_dict_after, bpmn_process_dict_initial)
 
         assert bpmn_process_dict_after == bpmn_process_dict_initial
         final_completed_task_model = TaskModel.query.filter_by(guid=str(initial_completed_spiff_task.id)).first()
@@ -1748,8 +1747,7 @@ class TestProcessInstanceRuntime(BaseTest):
             process_instance, include_completed_subprocesses=True, include_task_data_for_completed_tasks=True
         )
         bpmn_process_dict_after = runtime.serialize()
-        self.round_last_state_change(bpmn_process_dict_after)
-        self.round_last_state_change(bpmn_process_dict_initial)
+        self.align_last_state_change(bpmn_process_dict_after, bpmn_process_dict_initial)
 
         assert bpmn_process_dict_after == bpmn_process_dict_initial
         final_completed_task_model = TaskModel.query.filter_by(guid=str(initial_completed_spiff_task.id)).first()

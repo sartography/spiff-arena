@@ -630,23 +630,24 @@ class BaseTest:
             shutil.rmtree(destination)
         shutil.copytree(source, destination)
 
-    def round_last_state_change(self, bpmn_process_dict: dict | list) -> None:
-        """Round last state change to the nearest 3 decimal places.
+    def align_last_state_change(self, actual: Any, expected: Any) -> None:
+        """Make actual's last_state_change values equal expected's where they differ by less than 0.01s.
 
-        Works around imprecise floating point values in mysql json columns.
-        MySQL's JSON round-trip can alter the value by up to 0.0001,
-        and we do not care about such precision for this field,
-        so round it to a value that will match when we compare actual to expected.
+        MySQL's JSON round-trip can change these floats by up to 0.0001. Rounding both sides does not hide
+        that: a value near a rounding boundary rounds two ways. Values that really differ still fail.
         """
-        if isinstance(bpmn_process_dict, dict):
-            for key, value in bpmn_process_dict.items():
-                if key == "last_state_change":
-                    bpmn_process_dict[key] = round(value, 3)
-                elif isinstance(value, dict | list):
-                    self.round_last_state_change(value)
-        elif isinstance(bpmn_process_dict, list):
-            for item in bpmn_process_dict:
-                self.round_last_state_change(item)
+        if isinstance(actual, dict) and isinstance(expected, dict):
+            for key, value in actual.items():
+                if key not in expected:
+                    continue
+                if key == "last_state_change" and isinstance(value, float | int) and isinstance(expected[key], float | int):
+                    if abs(value - expected[key]) < 0.01:
+                        actual[key] = expected[key]
+                else:
+                    self.align_last_state_change(value, expected[key])
+        elif isinstance(actual, list) and isinstance(expected, list):
+            for actual_item, expected_item in zip(actual, expected, strict=False):
+                self.align_last_state_change(actual_item, expected_item)
 
     def get_test_file(self, *args: str) -> str:
         return os.path.join(current_app.instance_path, "..", "..", "tests", "files", *args)
