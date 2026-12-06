@@ -252,7 +252,7 @@ class CustomParser(SpiffBpmnParser):
                 model = self.get_dmn_model(decision_ref)
                 if decision_ref != binding.reference or model.source.xml != binding.xml:
                     raise ValueError(f"Decision does not match the approved revision for {key[0]}/{key[1]}")
-                return model.bind(binding.reference.rsplit("#", 1)[-1], binding.output_path)
+                return model.bind(binding.reference.rsplit("#", 1)[-1], binding.output_path, result_format=binding.result_format)
         return super().get_engine(decision_ref, node)
 
     OVERRIDE_PARSER_CLASSES = SpiffBpmnParser.OVERRIDE_PARSER_CLASSES

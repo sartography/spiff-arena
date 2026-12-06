@@ -12,6 +12,7 @@ class _Binding:
     reference: str
     xml: str
     output_path: tuple
+    result_format: str
 
 
 class DmnApprovals:
@@ -29,7 +30,10 @@ class DmnApprovals:
                 raise ValueError(f"Approved DMN XML does not match the digest for {process}/{task}")
             if not isinstance(record["output_path"], list):
                 raise ValueError("The approved DMN output path must be a list of keys")
-            self.bindings[key] = _Binding(ref, xml, tuple(record["output_path"]))
+            result_format = record.get("result_format", "json")
+            if result_format not in ("json", "typed"):
+                raise ValueError(f"Unsupported DMN result format {result_format!r}")
+            self.bindings[key] = _Binding(ref, xml, tuple(record["output_path"]), result_format)
 
     def check_start(self, specs):
         """Check the actual definitions, including cached specs built before the settings changed."""
@@ -44,11 +48,11 @@ class DmnApprovals:
                 engine = getattr(task, "dmnEngine", None)
                 if not isinstance(engine, StandardsDecision):
                     raise ValueError(f"Missing approved Business Rule Task {process}/{name}")
-                table = engine.decision_table
+                definition = engine.definition
                 qualifier, _, decision = binding.reference.rpartition("#")
-                if (table.decision_id != decision or table.source.xml != binding.xml
-                        or engine.output_path != binding.output_path
-                        or qualifier and qualifier not in (table.model_namespace, table.source.filename)):
+                if (definition.decision_id != decision or definition.source.xml != binding.xml
+                        or engine.output_path != binding.output_path or engine.result_format != binding.result_format
+                        or qualifier and qualifier not in (definition.model_namespace, definition.source.filename)):
                     raise ValueError(f"Decision does not match the approved revision for {process}/{name}")
                 approved.add(task)
             for task in spec.task_specs.values():

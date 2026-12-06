@@ -95,6 +95,25 @@ def test_settings_bind_exact_xml_task_and_output():
     assert missing is None and "Missing approved Business Rule Task" in err
 
 
+def test_lossless_result_uses_the_approved_format_on_start_and_the_saved_format_on_restore():
+    number = "0.1234567890123456789012345678901234"
+    start = DMN.index("<decisionTable")
+    end = DMN.index("</decisionTable>") + len("</decisionTable>")
+    xml = DMN[:start] + f"<literalExpression><text>{number}</text></literalExpression>" + DMN[end:]
+    plain = DmnApprovals([record(xml)])
+    typed = DmnApprovals([record(xml, result_format="typed")])
+    expected = {"type": "number", "value": number}
+    specs, error = specs_for(typed, xml)
+    assert error is None
+    assert step(specs, {}, typed)["result"]["score"] == expected
+    saved = step(specs, {}, typed, "oneAtATime")["state"]
+    assert step(None, saved)["result"]["score"] == expected
+    with pytest.raises(ValueError, match="approved revision"):
+        step(specs, {}, plain)
+    with pytest.raises(ValueError, match="result format"):
+        DmnApprovals([record(xml, result_format="other")])
+
+
 def test_other_process_and_active_legacy_runs_keep_their_profile():
     from spiff_arena_common.runner import clear_workflow_cache
 
