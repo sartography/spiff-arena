@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<bpmn:definitions xmlns:bpmn="http://www.omg.org/spec/BPMN/20100524/MODEL" id="Definitions_uncaught_signal" targetNamespace="http://bpmn.io/schema/bpmn">
+  <bpmn:process id="Process_uncaught_signal" isExecutable="true">
+    <bpmn:startEvent id="StartEvent_1">
+      <bpmn:outgoing>Flow_to_throw</bpmn:outgoing>
+    </bpmn:startEvent>
+    <bpmn:sequenceFlow id="Flow_to_throw" sourceRef="StartEvent_1" targetRef="throw_signal" />
+    <bpmn:intermediateThrowEvent id="throw_signal">
+      <bpmn:incoming>Flow_to_throw</bpmn:incoming>
+      <bpmn:outgoing>Flow_to_end</bpmn:outgoing>
+      <bpmn:signalEventDefinition id="SignalEventDefinition_throw" signalRef="NobodyListening" />
+    </bpmn:intermediateThrowEvent>
+    <bpmn:sequenceFlow id="Flow_to_end" sourceRef="throw_signal" targetRef="EndEvent_1" />
+    <bpmn:endEvent id="EndEvent_1">
+      <bpmn:incoming>Flow_to_end</bpmn:incoming>
+    </bpmn:endEvent>
+  </bpmn:process>
+  <bpmn:signal id="NobodyListening" name="NobodyListening" />
+</bpmn:definitions>

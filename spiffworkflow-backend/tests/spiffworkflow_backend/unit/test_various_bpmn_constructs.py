@@ -67,6 +67,67 @@ class TestVariousBpmnConstructs(BaseTest):
         assert runtime.get_all_ready_or_waiting_tasks() == []
         assert process_instance.status == ProcessInstanceStatus.complete.value
 
+    def test_signal_that_nothing_catches_does_not_fail_the_instance(
+        self,
+        app: Flask,
+        client: TestClient,
+        with_db_and_bpmn_file_cleanup: None,
+    ) -> None:
+        process_model = load_test_spec(
+            process_model_id="test_group/uncaught_signal",
+            process_model_source_directory="uncaught_signal",
+        )
+        process_instance = self.create_process_instance_from_process_model(process_model)
+        ProcessInstanceRuntime(process_instance).do_engine_steps(save=True)
+        assert process_instance.status == ProcessInstanceStatus.complete.value
+
+    def test_signal_event_subprocess_survives_reload(
+        self,
+        app: Flask,
+        client: TestClient,
+        with_db_and_bpmn_file_cleanup: None,
+    ) -> None:
+        process_model = load_test_spec(
+            process_model_id="test_group/signal_event_subprocess",
+            process_model_source_directory="signal_event_subprocess",
+        )
+        process_instance = self.create_process_instance_from_process_model(process_model)
+        ProcessInstanceRuntime(process_instance).do_engine_steps(save=True)
+
+        # The thrown signal starts the event subprocess under the main Start task, which completed
+        # earlier, so the saved Start task must gain the new child.
+        self.complete_next_manual_task(ProcessInstanceRuntime(process_instance))
+
+        runtime = ProcessInstanceRuntime(ProcessInstanceModel.query.filter_by(id=process_instance.id).one())
+        assert [t.task_spec.bpmn_id for t in runtime.get_ready_user_tasks()] == ["handle_signal"]
+
+        self.complete_next_manual_task(runtime)
+        assert process_instance.status == ProcessInstanceStatus.complete.value
+
+    def test_signal_event_subprocess_that_completes_in_one_run_survives_reload(
+        self,
+        app: Flask,
+        client: TestClient,
+        with_db_and_bpmn_file_cleanup: None,
+    ) -> None:
+        process_model = load_test_spec(
+            process_model_id="test_group/signal_event_subprocess_no_wait",
+            process_model_source_directory="signal_event_subprocess_no_wait",
+        )
+        process_instance = self.create_process_instance_from_process_model(process_model)
+        ProcessInstanceRuntime(process_instance).do_engine_steps(save=True)
+
+        # The event subprocess has no wait state, so it completes in the same run that throws the signal.
+        self.complete_next_manual_task(ProcessInstanceRuntime(process_instance))
+
+        runtime = ProcessInstanceRuntime(ProcessInstanceModel.query.filter_by(id=process_instance.id).one())
+        # The completed event subprocess must still hang off the main Start task.
+        listeners = runtime.bpmn_process_instance.get_tasks(spec_name="signal_listener")
+        assert [t.state for t in listeners] == [TaskState.COMPLETED]
+
+        self.complete_next_manual_task(runtime)
+        assert process_instance.status == ProcessInstanceStatus.complete.value
+
     # the bug here was that we were failing to persist the multi-instance task to the db.
     # normally, we persist all waiting tasks to the db, but for human tasks, we follow a different code path.
     # To fix it, we detect that we are a child of a multi-instance task, and make sure we add our parent (the multi-instance task)
