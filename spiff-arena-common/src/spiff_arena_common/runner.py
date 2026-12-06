@@ -252,7 +252,9 @@ class CustomParser(SpiffBpmnParser):
                 model = self.get_dmn_model(decision_ref)
                 if decision_ref != binding.reference or model.source.xml != binding.xml:
                     raise ValueError(f"Decision does not match the approved revision for {key[0]}/{key[1]}")
-                return model.bind(binding.reference.rsplit("#", 1)[-1], binding.output_path, result_format=binding.result_format)
+                options = {"catalog": binding.catalog} if binding.catalog else {}
+                return model.bind(binding.reference.rsplit("#", 1)[-1], binding.output_path,
+                                  result_format=binding.result_format, **options)
         return super().get_engine(decision_ref, node)
 
     OVERRIDE_PARSER_CLASSES = SpiffBpmnParser.OVERRIDE_PARSER_CLASSES
@@ -422,13 +424,16 @@ def _missing_process_error(parser):
 def specs_from_xml(files, *, dmn_approvals=None):
     parser = CustomParser()
     parser.dmn_approvals = dmn_approvals
+    import_options = {}
+    if dmn_approvals is not None and dmn_approvals.import_namespaces:
+        import_options["import_namespaces"] = dmn_approvals.import_namespaces
 
     for file in files:
         if file[0].endswith(".bpmn"):
             parser.add_bpmn_str(file[1].encode("utf-8"))
         elif file[0].endswith(".dmn"):
             xml = file[1].encode("utf-8")
-            parser.add_dmn_str(xml, filename=file[0])
+            parser.add_dmn_str(xml, filename=file[0], **import_options)
 
     try:
         all_specs = parser.find_all_specs()

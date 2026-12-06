@@ -1,10 +1,12 @@
 """Reviewer settings for starting a workflow with standards-profile decisions."""
 
+from copy import deepcopy
 from dataclasses import dataclass
 from hashlib import sha256
 
 from SpiffWorkflow.bpmn.specs.mixins.multiinstance_task import LoopTask
 from SpiffWorkflow.dmn.engine.standards import StandardsDecision
+from SpiffWorkflow.dmn.parser.BpmnDmnParser import BpmnDmnParser
 
 
 @dataclass(frozen=True)
@@ -13,11 +15,13 @@ class _Binding:
     xml: str
     output_path: tuple
     result_format: str
+    catalog: dict
 
 
 class DmnApprovals:
     def __init__(self, records):
         self.bindings = {}
+        self.import_namespaces = set()
         for record in records:
             process, task, ref = (record[field] for field in ("process", "task", "decision"))
             if not all(isinstance(value, str) and value for value in (process, task, ref)):
@@ -33,7 +37,13 @@ class DmnApprovals:
             result_format = record.get("result_format", "json")
             if result_format not in ("json", "typed"):
                 raise ValueError(f"Unsupported DMN result format {result_format!r}")
-            self.bindings[key] = _Binding(ref, xml, tuple(record["output_path"]), result_format)
+            catalog = record.get("catalog", {})
+            if not isinstance(catalog, dict) or not all(isinstance(ns, str) and ns for ns in catalog):
+                raise ValueError("A DMN catalog must map model namespaces to approved local revisions")
+            if catalog and not hasattr(BpmnDmnParser, "bind_dmn_service"):
+                raise ValueError("This SpiffWorkflow release does not support approved DMN imports")
+            self.bindings[key] = _Binding(ref, xml, tuple(record["output_path"]), result_format, deepcopy(catalog))
+            self.import_namespaces.update(catalog)
 
     def check_start(self, specs):
         """Check the actual definitions, including cached specs built before the settings changed."""
@@ -54,6 +64,9 @@ class DmnApprovals:
                         or engine.output_path != binding.output_path or engine.result_format != binding.result_format
                         or qualifier and qualifier not in (definition.model_namespace, definition.source.filename)):
                     raise ValueError(f"Decision does not match the approved revision for {process}/{name}")
+                graph = getattr(engine, "model_graph", None)
+                if graph is not None:
+                    graph.check_approval(binding.catalog)
                 approved.add(task)
             for task in spec.task_specs.values():
                 if isinstance(getattr(task, "dmnEngine", None), StandardsDecision) and task not in approved:

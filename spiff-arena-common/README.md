@@ -26,6 +26,14 @@ That state contains the original process definition, DMN XML, profile and write 
 Project edits and later approval changes apply to new runs. A new standards run requires
 its own matching approval. A pre-project unversioned table retains its legacy behavior.
 
+For a named decision service, use the service ID as the task's decision reference.
+Add a reviewer-managed `catalog` map to the approval when the model imports other
+definitions. Each namespace maps to `file` (the logical filename in `files`),
+`version` (the reviewed revision label), and `approvedSha256` (the digest of its
+exact UTF-8 XML). Supply the root and all transitive model files to `specs_from_xml`.
+A fresh start checks these revisions. A saved service restores the import graph
+from the state and writes only its declared public outputs.
+
 Supply each subprocess that contains a Business Rule Task when the workflow starts.
 This applies to both DMN profiles. The runner can load other subprocesses on demand.
 If a required DMN subprocess was absent at launch, the runner identifies it in an

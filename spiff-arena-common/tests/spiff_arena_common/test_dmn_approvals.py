@@ -262,3 +262,44 @@ def test_rejected_nested_decision_leaves_the_cached_workflow_ready_to_retry():
         assert resumed["result"]["score"] == [2, 9]
     finally:
         clear_workflow_cache(session)
+
+
+def test_import_approval_is_checked_at_build_and_again_on_a_cached_start():
+    from SpiffWorkflow.dmn.parser.BpmnDmnParser import BpmnDmnParser
+    from spiff_arena_common.runner import specs_from_xml
+
+    ns = "https://www.omg.org/spec/DMN/20191111/MODEL/"
+    xml = f"""<definitions xmlns="{ns}" id="main" name="Scoring" namespace="urn:scoring">
+      <import name="Fees" namespace="urn:fees" importType="{ns}"/>
+      <decision id="total" name="Total">
+        <informationRequirement><requiredDecision href="urn:fees#rate"/></informationRequirement>
+        <literalExpression><text>Fees.Rate</text></literalExpression>
+      </decision>
+      <decisionService id="score" name="Score"><outputDecision href="#total"/></decisionService>
+    </definitions>"""
+    fee = f"""<definitions xmlns="{ns}" id="fees" name="Fees" namespace="urn:fees">
+      <decision id="rate" name="Rate"><literalExpression><text>0.04</text></literalExpression></decision>
+    </definitions>"""
+    digest = hashlib.sha256(fee.encode()).hexdigest()
+    def approval(version="v1", sha=digest):
+        return DmnApprovals([record(xml, result_format="typed", catalog={
+            "urn:fees": {"file": "fees.dmn", "version": version, "approvedSha256": sha}
+        })])
+
+    if not hasattr(BpmnDmnParser, "bind_dmn_service"):
+        with pytest.raises(ValueError, match="does not support approved DMN imports"):
+            approval()
+        return
+    files = [("score.bpmn", BPMN), ("score.dmn", xml), ("fees.dmn", fee)]
+    original = approval()
+    specs, err = specs_from_xml(files, dmn_approvals=original)
+    assert err is None
+    expected = {"Total": {"type": "number", "value": "0.04"}}
+    assert step(specs, {}, original)["result"]["score"] == expected
+    state = step(specs, {}, original, "oneAtATime")["state"]
+    for revised in (approval("v2"), approval(sha="0" * 64)):
+        with pytest.raises(ValueError, match="urn:fees"):
+            step(specs, {}, revised)
+        assert step(None, state, revised)["result"]["score"] == expected
+    stale, error = specs_from_xml(files, dmn_approvals=approval(sha="0" * 64))
+    assert stale is None and "urn:fees" in error
