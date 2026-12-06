@@ -1,6 +1,6 @@
 [project]
 name = "spiff-arena-common"
-version = "0.1.56"
+version = "0.1.57"
 description = "Shared Python utilities for Spiff Arena frontend and backend components."
 readme = "README.md"
 requires-python = ">=3.10"
@@ -9,7 +9,7 @@ dependencies = [
     "Jinja2==3.1.6",
     "jsonschema==4.26.0",
     "pytz>=2025.2",
-    "SpiffWorkflow==3.2.1a1796512328",
+    "SpiffWorkflow==3.2.1a1796523180",
 ]
 
 [project.optional-dependencies]
