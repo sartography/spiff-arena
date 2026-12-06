@@ -1,0 +1,54 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<bpmn:definitions xmlns:bpmn="http://www.omg.org/spec/BPMN/20100524/MODEL" xmlns:spiffworkflow="http://spiffworkflow.org/bpmn/schema/1.0/core" id="Definitions_milestone_parallel_failure" targetNamespace="http://bpmn.io/schema/bpmn">
+  <bpmn:message id="broken_message" name="Broken Message">
+    <bpmn:extensionElements>
+      <spiffworkflow:messagePayload>{"value": variable_that_does_not_exist}</spiffworkflow:messagePayload>
+    </bpmn:extensionElements>
+  </bpmn:message>
+  <bpmn:process id="Process_milestone_parallel_failure" isExecutable="true">
+    <bpmn:startEvent id="StartEvent_1">
+      <bpmn:outgoing>f1</bpmn:outgoing>
+    </bpmn:startEvent>
+    <bpmn:intermediateThrowEvent id="good_milestone" name="GoodMilestone">
+      <bpmn:incoming>f1</bpmn:incoming>
+      <bpmn:outgoing>f2</bpmn:outgoing>
+    </bpmn:intermediateThrowEvent>
+    <bpmn:parallelGateway id="split">
+      <bpmn:incoming>f2</bpmn:incoming>
+      <bpmn:outgoing>fa</bpmn:outgoing>
+      <bpmn:outgoing>fb</bpmn:outgoing>
+      <bpmn:outgoing>fc</bpmn:outgoing>
+    </bpmn:parallelGateway>
+    <bpmn:intermediateThrowEvent id="parallel_good_milestone" name="ParallelGoodMilestone">
+      <bpmn:incoming>fc</bpmn:incoming>
+      <bpmn:outgoing>fc_end</bpmn:outgoing>
+    </bpmn:intermediateThrowEvent>
+    <bpmn:endEvent id="EndEvent_c">
+      <bpmn:incoming>fc_end</bpmn:incoming>
+    </bpmn:endEvent>
+    <bpmn:intermediateThrowEvent id="broken_milestone_a" name="BrokenMilestoneA">
+      <bpmn:incoming>fa</bpmn:incoming>
+      <bpmn:outgoing>fa_end</bpmn:outgoing>
+      <bpmn:messageEventDefinition id="broken_message_definition_a" messageRef="broken_message" />
+    </bpmn:intermediateThrowEvent>
+    <bpmn:intermediateThrowEvent id="broken_milestone_b" name="BrokenMilestoneB">
+      <bpmn:incoming>fb</bpmn:incoming>
+      <bpmn:outgoing>fb_end</bpmn:outgoing>
+      <bpmn:messageEventDefinition id="broken_message_definition_b" messageRef="broken_message" />
+    </bpmn:intermediateThrowEvent>
+    <bpmn:endEvent id="EndEvent_a">
+      <bpmn:incoming>fa_end</bpmn:incoming>
+    </bpmn:endEvent>
+    <bpmn:endEvent id="EndEvent_b">
+      <bpmn:incoming>fb_end</bpmn:incoming>
+    </bpmn:endEvent>
+    <bpmn:sequenceFlow id="f1" sourceRef="StartEvent_1" targetRef="good_milestone" />
+    <bpmn:sequenceFlow id="f2" sourceRef="good_milestone" targetRef="split" />
+    <bpmn:sequenceFlow id="fa" sourceRef="split" targetRef="broken_milestone_a" />
+    <bpmn:sequenceFlow id="fb" sourceRef="split" targetRef="broken_milestone_b" />
+    <bpmn:sequenceFlow id="fc" sourceRef="split" targetRef="parallel_good_milestone" />
+    <bpmn:sequenceFlow id="fc_end" sourceRef="parallel_good_milestone" targetRef="EndEvent_c" />
+    <bpmn:sequenceFlow id="fa_end" sourceRef="broken_milestone_a" targetRef="EndEvent_a" />
+    <bpmn:sequenceFlow id="fb_end" sourceRef="broken_milestone_b" targetRef="EndEvent_b" />
+  </bpmn:process>
+</bpmn:definitions>

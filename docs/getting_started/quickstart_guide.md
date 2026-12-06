@@ -487,6 +487,10 @@ This usually means an untyped intermediate event, but named typed throw events (
 Named start and end events also count as milestones.
 If the top-level process reaches an unnamed start or end event, the last milestone is shown as "Started" or "Completed".
 
+The last milestone is updated when the milestone event completes, before the tasks after it start, so their pre-scripts and scripts see the new value.
+This holds when the milestone event is the only task that runs in that step. When several tasks become ready at the same time, such as after a parallel gateway, their scripts can still see the previous milestone.
+If the milestone event itself fails, the last milestone stays at the previous value.
+
 To see the BPMN element id of the last milestone in a process instance report, add the "Last milestone id" column.
 
 ### Events

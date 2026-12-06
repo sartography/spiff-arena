@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<bpmn:definitions xmlns:bpmn="http://www.omg.org/spec/BPMN/20100524/MODEL" xmlns:spiffworkflow="http://spiffworkflow.org/bpmn/schema/1.0/core" id="Definitions_milestone_prescript_failure" targetNamespace="http://bpmn.io/schema/bpmn">
+  <bpmn:process id="Process_milestone_prescript_failure" isExecutable="true">
+    <bpmn:startEvent id="StartEvent_1">
+      <bpmn:outgoing>f1</bpmn:outgoing>
+    </bpmn:startEvent>
+    <bpmn:intermediateThrowEvent id="kept_milestone" name="KeptMilestone">
+      <bpmn:incoming>f1</bpmn:incoming>
+      <bpmn:outgoing>f2</bpmn:outgoing>
+    </bpmn:intermediateThrowEvent>
+    <bpmn:manualTask id="task_with_broken_prescript">
+      <bpmn:extensionElements>
+        <spiffworkflow:preScript>value = variable_that_does_not_exist</spiffworkflow:preScript>
+      </bpmn:extensionElements>
+      <bpmn:incoming>f2</bpmn:incoming>
+      <bpmn:outgoing>f3</bpmn:outgoing>
+    </bpmn:manualTask>
+    <bpmn:endEvent id="EndEvent_1">
+      <bpmn:incoming>f3</bpmn:incoming>
+    </bpmn:endEvent>
+    <bpmn:sequenceFlow id="f1" sourceRef="StartEvent_1" targetRef="kept_milestone" />
+    <bpmn:sequenceFlow id="f2" sourceRef="kept_milestone" targetRef="task_with_broken_prescript" />
+    <bpmn:sequenceFlow id="f3" sourceRef="task_with_broken_prescript" targetRef="EndEvent_1" />
+  </bpmn:process>
+</bpmn:definitions>
