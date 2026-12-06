@@ -5,6 +5,10 @@ the approval records from reviewer-managed settings. Each record contains the
 BPMN `process` and `task` IDs, the called `decision`, an `output_path` list, the
 reviewed DMN `xml` text, and the `sha256` of its exact UTF-8 bytes.
 
+The optional `result_format` is `"json"` by default. Set it to `"typed"` to
+keep exact decimal digits and FEEL types in the result. A saved workflow keeps
+the format that its reviewer selected at launch.
+
 ```python
 from spiff_arena_common.dmn import DmnApprovals
 from spiff_arena_common.runner import advance_workflow, specs_from_xml
