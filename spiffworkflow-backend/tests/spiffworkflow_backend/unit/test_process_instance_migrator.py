@@ -157,8 +157,7 @@ class TestProcessInstanceMigrator(BaseTest):
             process_instance, include_task_data_for_completed_tasks=True, include_completed_subprocesses=True
         )
         bpmn_process_dict_version_4 = runtime.serialize(serialize_script_engine_state=False)
-        self.round_last_state_change(bpmn_process_dict_version_4)
-        self.round_last_state_change(bpmn_process_dict_version_4_from_spiff)
+        self.align_last_state_change(bpmn_process_dict_version_4, bpmn_process_dict_version_4_from_spiff)
         self._remove_new_serializer_fields(bpmn_process_dict_version_4)
         assert bpmn_process_dict_version_4 == bpmn_process_dict_version_4_from_spiff
 
@@ -258,8 +257,7 @@ class TestProcessInstanceMigrator(BaseTest):
             process_instance, include_task_data_for_completed_tasks=True, include_completed_subprocesses=True
         )
         bpmn_process_dict_version_3_after_import = runtime.serialize(serialize_script_engine_state=False)
-        self.round_last_state_change(bpmn_process_dict_before_import)
-        self.round_last_state_change(bpmn_process_dict_version_3_after_import)
+        self.align_last_state_change(bpmn_process_dict_before_import, bpmn_process_dict_version_3_after_import)
         if assert_match:
             assert bpmn_process_dict_version_3_after_import == bpmn_process_dict_before_import
         return (process_instance, bpmn_process_dict_before_import)
