@@ -445,6 +445,9 @@ class TaskModelSavingDelegate(EngineStepDelegate):
         # The milestone is set when the event completes, from its spec's completed_event. That fires after the
         # event's own work and before the tasks after it are readied, which runs their pre-scripts. Setting it
         # in did_complete_task would be too late: those pre-scripts would see the previous milestone.
+        # Exception: when a step runs more than one task (with or without threads), each task runs in its own app
+        # context and so its own database session. Scripts there, including the pre-scripts of a milestone's direct
+        # successors, read the committed process instance and see the previous milestone until the run is saved.
         if self._milestone_for_task(spiff_task) is not None:
             self._pending_milestone_task_ids.add(spiff_task.id)
             spec = spiff_task.task_spec
