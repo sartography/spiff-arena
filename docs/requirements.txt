@@ -1,7 +1,7 @@
 alabaster==1.0.0
 appdirs==1.4.4
 astroid==3.2.4
-attrs>=24.3.0
+attrs>=26.1.0
 Babel==2.18.0
 beautifulsoup4==4.12.3
 cattrs==25.1.1
