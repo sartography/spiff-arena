@@ -129,6 +129,14 @@ def test_declared_dialect_on_start_and_cold_restore(dialect, expected):
     assert step(None, saved)["result"]["score"] is expected
 
 
+@pytest.mark.parametrize("element", ["definitions", "outputEntry"])
+def test_new_table_with_a_b_feel_declaration_requires_approval(element):
+    language = "https://www.omg.org/spec/DMN/20240513/B-FEEL/"
+    xml = DMN.replace(f"<{element} ", f'<{element} expressionLanguage="{language}" ', 1)
+    specs, error = specs_for(xml=xml)
+    assert specs is None and "A B-FEEL declaration requires an approved standards binding" in error
+
+
 def test_other_process_and_active_legacy_runs_keep_their_profile():
     from spiff_arena_common.runner import clear_workflow_cache
 
