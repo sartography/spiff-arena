@@ -258,6 +258,34 @@ class TestTaskService(BaseTest):
             "state": "COMPLETED",
         }
 
+    def test_save_parents_missing_child_links_only_appends_child(
+        self,
+        app: Flask,
+    ) -> None:
+        task_service: Any = TaskService.__new__(TaskService)
+
+        def fail_update(*_args: Any, **_kwargs: Any) -> None:
+            pytest.fail("Adding a child link must not reserialize the parent")
+
+        task_service.update_task_model_with_spiff_task = fail_update
+        missing_parent_task_model = SimpleNamespace(properties_json={"children": ["old_child"], "state": "COMPLETED"})
+        linked_parent_task_model = SimpleNamespace(properties_json={"children": ["linked_child"]})
+        task_service.task_models = {"missing_parent": missing_parent_task_model, "linked_parent": linked_parent_task_model}
+        missing_parent = SimpleNamespace(id="missing_parent", parent=None)
+        linked_parent = SimpleNamespace(id="linked_parent", parent=None)
+
+        TaskService.save_parents_missing_child_links(
+            task_service,
+            [
+                SimpleNamespace(id="new_child", parent=missing_parent),
+                SimpleNamespace(id="linked_child", parent=linked_parent),
+                SimpleNamespace(id="root", parent=None),
+            ],
+        )
+
+        assert missing_parent_task_model.properties_json == {"children": ["old_child", "new_child"], "state": "COMPLETED"}
+        assert linked_parent_task_model.properties_json == {"children": ["linked_child"]}
+
     def test_queue_task_model_deletions_does_not_touch_db_session(
         self,
         app: Flask,

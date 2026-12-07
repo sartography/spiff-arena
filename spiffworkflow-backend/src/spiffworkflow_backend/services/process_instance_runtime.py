@@ -17,6 +17,7 @@ from SpiffWorkflow.bpmn.specs.bpmn_process_spec import BpmnProcessSpec  # type: 
 from SpiffWorkflow.bpmn.util.diff import WorkflowDiff  # type: ignore
 from SpiffWorkflow.bpmn.workflow import BpmnWorkflow  # type: ignore
 from SpiffWorkflow.exceptions import TaskNotFoundException  # type: ignore
+from SpiffWorkflow.exceptions import WorkflowException
 from SpiffWorkflow.serializer.exceptions import MissingSpecError  # type: ignore
 from SpiffWorkflow.spiff.specs.defaults import ServiceTask  # type: ignore
 
@@ -648,8 +649,8 @@ class ProcessInstanceRuntime:
         result: dict = BpmnProcessService.serializer.to_dict(task_spec)
         return result
 
-    def send_bpmn_event(self, event_data: dict[str, Any]) -> None:
-        """Send an event to the workflow."""
+    def send_bpmn_event(self, event_data: dict[str, Any]) -> bool:
+        """Send an event to the workflow. Return False when no task is waiting for the event."""
         payload = event_data.pop("payload", None)
         event_definition = BpmnProcessService.serializer.from_dict(event_data)
         bpmn_event = BpmnEvent(
@@ -658,11 +659,18 @@ class ProcessInstanceRuntime:
         )
         try:
             self.bpmn_process_instance.send_event(bpmn_event)
+        except WorkflowException as e:
+            # send_event raises a plain WorkflowException when no task catches the event.
+            # Errors from a task that catches it are subclasses, such as WorkflowTaskException.
+            if type(e) is WorkflowException:
+                return False
+            current_app.logger.warning(e)
         except Exception as e:
             current_app.logger.warning(e)
 
         # TODO: do_engine_steps without a lock
         self.do_engine_steps(save=True)
+        return True
 
     def manual_complete_task(self, task_id: str, execute: bool, user: UserModel) -> None:
         """Mark the task complete optionally executing it."""
