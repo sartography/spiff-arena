@@ -1,0 +1,32 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<bpmn:definitions xmlns:bpmn="http://www.omg.org/spec/BPMN/20100524/MODEL" id="Definitions_milestone_parallel_success" targetNamespace="http://bpmn.io/schema/bpmn">
+  <bpmn:process id="Process_milestone_parallel_success" isExecutable="true">
+    <bpmn:startEvent id="StartEvent_1">
+      <bpmn:outgoing>f1</bpmn:outgoing>
+    </bpmn:startEvent>
+    <bpmn:parallelGateway id="split">
+      <bpmn:incoming>f1</bpmn:incoming>
+      <bpmn:outgoing>fa</bpmn:outgoing>
+      <bpmn:outgoing>fb</bpmn:outgoing>
+    </bpmn:parallelGateway>
+    <bpmn:intermediateThrowEvent id="milestone_a" name="MilestoneA">
+      <bpmn:incoming>fa</bpmn:incoming>
+      <bpmn:outgoing>fa_end</bpmn:outgoing>
+    </bpmn:intermediateThrowEvent>
+    <bpmn:intermediateThrowEvent id="milestone_b" name="MilestoneB">
+      <bpmn:incoming>fb</bpmn:incoming>
+      <bpmn:outgoing>fb_end</bpmn:outgoing>
+    </bpmn:intermediateThrowEvent>
+    <bpmn:manualTask id="wait_a">
+      <bpmn:incoming>fa_end</bpmn:incoming>
+    </bpmn:manualTask>
+    <bpmn:manualTask id="wait_b">
+      <bpmn:incoming>fb_end</bpmn:incoming>
+    </bpmn:manualTask>
+    <bpmn:sequenceFlow id="f1" sourceRef="StartEvent_1" targetRef="split" />
+    <bpmn:sequenceFlow id="fa" sourceRef="split" targetRef="milestone_a" />
+    <bpmn:sequenceFlow id="fb" sourceRef="split" targetRef="milestone_b" />
+    <bpmn:sequenceFlow id="fa_end" sourceRef="milestone_a" targetRef="wait_a" />
+    <bpmn:sequenceFlow id="fb_end" sourceRef="milestone_b" targetRef="wait_b" />
+  </bpmn:process>
+</bpmn:definitions>
