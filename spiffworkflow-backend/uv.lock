@@ -1,5 +1,5 @@
 version = 1
-revision = 5
+revision = 3
 requires-python = ">=3.10"
 resolution-markers = [
     "python_full_version >= '3.15'",
@@ -2740,7 +2740,7 @@ wheels = [
 [[package]]
 name = "spiffworkflow"
 version = "3.2.0"
-source = { git = "https://github.com/sartography/SpiffWorkflow?branch=main#feeb21db5752b1706dc24f30ae7ddb62ed1557f0" }
+source = { git = "https://github.com/sartography/SpiffWorkflow?branch=main#d1a836f813adaaecca05c794cf1a9531d4e88ee0" }
 dependencies = [
     { name = "lxml" },
 ]
