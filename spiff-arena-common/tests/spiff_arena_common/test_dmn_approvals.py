@@ -114,6 +114,21 @@ def test_lossless_result_uses_the_approved_format_on_start_and_the_saved_format_
         DmnApprovals([record(xml, result_format="other")])
 
 
+@pytest.mark.parametrize(("dialect", "expected"), [("FEEL", None), ("B-FEEL", False)])
+def test_declared_dialect_on_start_and_cold_restore(dialect, expected):
+    dmn = "https://www.omg.org/spec/DMN/20240513"
+    xml = f"""<definitions xmlns="{dmn}/MODEL/" id="Model" name="Model" namespace="urn:test"
+     expressionLanguage="{dmn}/{dialect}/">
+     <decision id="score" name="Score"><literalExpression><text>not(null)</text></literalExpression></decision>
+     </definitions>"""
+    approvals = DmnApprovals([record(xml)])
+    specs, error = specs_for(approvals, xml)
+    assert error is None
+    assert step(specs, {}, approvals)["result"]["score"] is expected
+    saved = step(specs, {}, approvals, "oneAtATime")["state"]
+    assert step(None, saved)["result"]["score"] is expected
+
+
 def test_other_process_and_active_legacy_runs_keep_their_profile():
     from spiff_arena_common.runner import clear_workflow_cache
 
