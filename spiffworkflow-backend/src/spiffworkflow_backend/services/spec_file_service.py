@@ -165,6 +165,8 @@ class SpecFileService(FileSystemService):
         update_process_cache_only: bool = False,
     ) -> tuple[File, list[Reference]]:
         SpecFileService.assert_valid_file_name(file_name)
+        # resolve the path first so an invalid file name fails before any cache or database changes
+        full_file_path = cls.full_file_path(process_model_info, file_name)
         cls.validate_bpmn_xml(file_name, binary_data)
 
         references = cls.get_references_for_file_contents(process_model_info, file_name, binary_data)
@@ -224,7 +226,6 @@ class SpecFileService(FileSystemService):
         db.session.commit()
 
         # make sure we save the file as the last thing we do to ensure validations have run
-        full_file_path = cls.full_file_path(process_model_info, file_name)
         cls.write_file_data_to_system(full_file_path, binary_data)
         return (cls.to_file_object(file_name, full_file_path), references)
 

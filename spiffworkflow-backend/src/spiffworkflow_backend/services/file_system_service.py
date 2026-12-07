@@ -143,7 +143,16 @@ class FileSystemService:
 
     @staticmethod
     def full_file_path(process_model: ProcessModelInfo, file_name: str) -> str:
-        return os.path.abspath(FileSystemService.path_join(FileSystemService.process_model_full_path(process_model), file_name))
+        process_model_dir = os.path.abspath(FileSystemService.process_model_full_path(process_model))
+        full_path = os.path.abspath(FileSystemService.path_join(process_model_dir, file_name))
+        # file names can come from request bodies and remote imports, so do not let "../" leave the model directory
+        if full_path == process_model_dir or os.path.commonpath([process_model_dir, full_path]) != process_model_dir:
+            raise ApiError(
+                error_code="invalid_file_name",
+                message=f"File name must refer to a file inside the process model directory: {file_name}",
+                status_code=400,
+            )
+        return full_path
 
     @staticmethod
     def full_path_from_relative_path(relative_path: str) -> str:
