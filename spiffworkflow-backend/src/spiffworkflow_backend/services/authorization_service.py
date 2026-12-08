@@ -8,8 +8,6 @@ from flask import current_app
 from flask import g
 from flask import request
 from sqlalchemy import and_
-from sqlalchemy import func
-from sqlalchemy import literal
 from sqlalchemy import or_
 
 from spiffworkflow_backend.exceptions.error import HumanTaskAlreadyCompletedError
@@ -99,21 +97,20 @@ class AuthorizationService:
         principal_ids = [p.id for p in principals]
         target_uri_normalized = remove_api_prefix(target_uri)
 
-        permission_assignments = (
+        # Match in python rather than with SQL LIKE. In LIKE, "_" matches any character, so a grant on list_group
+        # would also match listXgroup, and depending on the database and collation, matching ignores case.
+        # This is the same matching that permission_assignments_include uses for the frontend permission checks.
+        candidate_permission_assignments = (
             PermissionAssignmentModel.query.filter(PermissionAssignmentModel.principal_id.in_(principal_ids))
             .filter_by(permission=permission)
-            .join(PermissionTargetModel)
-            .filter(
-                or_(
-                    # found from https://stackoverflow.com/a/46783555
-                    literal(target_uri_normalized).like(PermissionTargetModel.uri),
-                    # to check for exact matches as well
-                    # see test_user_can_access_base_path_when_given_wildcard_permission unit test
-                    func.REPLACE(func.REPLACE(PermissionTargetModel.uri, "/%", ""), ":%", "") == target_uri_normalized,
-                )
-            )
+            .options(db.joinedload(PermissionAssignmentModel.permission_target))
             .all()
         )
+        permission_assignments = [
+            permission_assignment
+            for permission_assignment in candidate_permission_assignments
+            if cls.target_uri_matches_actual_uri(permission_assignment.permission_target.uri, target_uri_normalized)
+        ]
 
         if len(permission_assignments) == 0:
             return False

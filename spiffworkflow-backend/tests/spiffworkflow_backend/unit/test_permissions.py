@@ -6,6 +6,7 @@ from spiffworkflow_backend.models.group import GroupModel
 from spiffworkflow_backend.models.permission_assignment import PermissionAssignmentModel
 from spiffworkflow_backend.models.permission_target import PermissionTargetModel
 from spiffworkflow_backend.models.principal import PrincipalModel
+from spiffworkflow_backend.services.authorization_service import AuthorizationService
 from spiffworkflow_backend.services.user_service import UserService
 from tests.spiffworkflow_backend.helpers.base_test import BaseTest
 from tests.spiffworkflow_backend.helpers.test_data import load_test_spec
@@ -169,3 +170,41 @@ class TestPermissions(BaseTest):
         self.assert_user_has_permission(group_a_admin, "update", "/process-models/")
         self.assert_user_has_permission(group_a_admin, "update", "/process-models")
         self.assert_user_has_permission(group_a_admin, "update", "/process-modelshey", expected_result=False)
+
+    def test_wildcard_and_case_lookalikes_do_not_match_permission_targets(
+        self, app: Flask, client: TestClient, with_db_and_bpmn_file_cleanup: None
+    ) -> None:
+        user = self.find_or_create_user("list_group_admin")
+        UserService.add_user_to_group_by_group_identifier(user, "list_group_admins")
+        AuthorizationService.add_permission_from_uri_or_macro("list_group_admins", "all", "PG:list_group")
+        AuthorizationService.add_permission_from_uri_or_macro("list_group_admins", "read", "/process-groups/a_b")
+        AuthorizationService.add_permission_from_uri_or_macro(
+            "list_group_admins", "DENY:read", "/process-models/list_group:no_read"
+        )
+
+        # the grants still match their own targets
+        self.assert_user_has_permission(user, "read", "/process-groups/list_group")
+        self.assert_user_has_permission(user, "read", "/process-groups/list_group:sub")
+        self.assert_user_has_permission(user, "read", "/v1.0/process-models/list_group:model")
+        self.assert_user_has_permission(user, "read", "/process-groups/a_b")
+
+        # in SQL LIKE, "_" matches any character, and some databases and collations ignore case
+        for target_uri in [
+            "/process-groups/listXgroup",
+            "/process-groups/listXgroup:sub",
+            "/process-models/list-group:model",
+            "/process-groups/LIST_GROUP",
+            "/process-groups/LIST_GROUP:sub",
+            "/process-groups/aXb",
+            "/process-groups/A_B",
+        ]:
+            self.assert_user_has_permission(user, "read", target_uri, expected_result=False)
+
+        # a deny applies to its own target and not to look-alikes
+        self.assert_user_has_permission(user, "read", "/process-models/list_group:no_read", expected_result=False)
+        self.assert_user_has_permission(user, "read", "/process-models/list_group:noXread")
+
+        # the request-level check uses the same matching. a match would get past it and fail later as not found
+        for path in ["/v1.0/process-models/listXgroup:model", "/v1.0/process-models/list_group:no_read"]:
+            response = client.get(path, headers=self.logged_in_headers(user))
+            assert response.status_code == 403, path
