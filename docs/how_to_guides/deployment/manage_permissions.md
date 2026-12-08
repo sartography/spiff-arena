@@ -154,6 +154,30 @@ A denial always wins, so do not deny a group that also contains users who should
 
 This configuration targets participant access through `/process-instances/for-me/`. It does not revoke separately granted full instance access through `/process-instances/{model}/{id}`, or access to related APIs such as `/logs`, `/process-instance-events`, `/event-error-details`, and `/process-data-file-download`. Deny those separately if you need broader data restrictions, not just to hide the details page.
 
+### Listing Process Instances for One Process Model or Group
+
+`POST /process-instance-list/{process_model_or_group_identifier}` lists the process instances of one process model, or of all process models under one process group.
+It takes the same request body as `POST /process-instances`. Report filters can narrow the list, but cannot add instances from other process models.
+Use `:` in place of `/` in the identifier, for example `/process-instance-list/my-group:my-model`.
+
+`PG` and `PM` macros with `all` grant this list. `start` does not.
+To grant only the list, give `create` on the list URL:
+
+```yaml
+permissions:
+  list-instances-for-my-group:
+    groups: [my-support-team]
+    actions: [create]
+    uri: /process-instance-list/my-group:*
+```
+
+Use `/process-instance-list/my-group:my-model` for one process model.
+This grant only shows the list. To open instance details, the group also needs `read` on `/process-instances/my-group:*`, or on `/process-instances/my-group:my-model/*` for one process model.
+
+A list for a process group shows all process models under it. It does not show instances of process models that were deleted or moved out of the group. A `deny` on one process model in the group does not remove that model from the group list.
+
+Permissions from the permissions YAML file are applied again when a user signs in. If you grant permissions with the `refresh_permissions` script in a process model, run it again after you upgrade, so existing `PG`, `PM`, and `SUPPORT` grants also include the list. This script replaces all permissions and group members that are not in the YAML file, so give it the full list of groups and permissions.
+
 ## Site Administration
 
 Setting up permissions in a YAML file may fit your needs.

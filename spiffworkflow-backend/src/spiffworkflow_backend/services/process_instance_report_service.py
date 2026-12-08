@@ -734,10 +734,17 @@ class ProcessInstanceReportService:
         user: UserModel | None = None,
         page: int = 1,
         per_page: int = 100,
+        scope_process_model_identifiers: list[str] | None = None,
     ) -> dict:
         restrict_human_tasks_to_user = None
         filters = report_metadata["filter_by"]
         process_instance_query = cls.get_basic_query(filters)
+
+        # the scope comes from the url path, not from the report, so the report filters cannot widen it
+        if scope_process_model_identifiers is not None:
+            process_instance_query = process_instance_query.filter(
+                ProcessInstanceModel.process_model_identifier.in_(scope_process_model_identifiers)  # type: ignore
+            )
 
         process_status = cls.get_filter_value(filters, "process_status")
         if process_status is not None:
