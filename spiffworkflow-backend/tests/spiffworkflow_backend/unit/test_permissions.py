@@ -245,6 +245,12 @@ class TestPermissions(BaseTest):
         assert lower.uri == "/process-models/team:foo/%"
         assert AuthorizationService.find_or_create_permission_target("/process-models/team:foo/*").id == lower.id
 
+        # a PAD SPACE collation would treat these as the same target
+        no_space = AuthorizationService.find_or_create_permission_target("/secrets/key")
+        trailing_space = AuthorizationService.find_or_create_permission_target("/secrets/key ")
+        assert no_space.id != trailing_space.id
+        assert trailing_space.uri == "/secrets/key "
+
         # a grant on one spelling does not cover the other
         user = self.find_or_create_user("foo_editor")
         UserService.add_user_to_group_by_group_identifier(user, "foo_editors")

@@ -9,14 +9,16 @@ table's collation, which by default ignores case and accents. Looking up a targe
 unique index then treated /process-models/team:Foo/* and /process-models/team:foo/* as the
 same row, so the second one was stored against the first one's uri.
 
-utf8mb4_bin compares code points, like the python matcher. postgres and sqlite already
-compare exactly, so nothing changes there.
+utf8mb4_0900_bin compares code points, like the python matcher. It is NO PAD, so trailing
+spaces count too; utf8mb4_bin is PAD SPACE and would still treat "/x" and "/x " as the same
+target. It needs mysql 8.0.17 or newer. postgres and sqlite already compare exactly, so
+nothing changes there.
 
 Assignments stored against the wrong spelling before this migration are fixed the next time
 permissions are refreshed from the permissions yaml: the right target is created and the old
 assignment is removed because it is no longer in the yaml.
 
-Downgrade fails if the table now has uris that differ only in case or accents, since the
+Downgrade fails if the table now has uris that differ only in case, accents or trailing spaces, since the
 unique index would treat them as duplicates again.
 """
 from alembic import op
@@ -38,7 +40,7 @@ def upgrade():
         batch_op.alter_column(
             'uri',
             existing_type=sa.String(length=255),
-            type_=mysql.VARCHAR(length=255, charset='utf8mb4', collation='utf8mb4_bin'),
+            type_=mysql.VARCHAR(length=255, charset='utf8mb4', collation='utf8mb4_0900_bin'),
             existing_nullable=False,
             nullable=False,
         )
@@ -51,7 +53,7 @@ def downgrade():
     with op.batch_alter_table('permission_target', schema=None) as batch_op:
         batch_op.alter_column(
             'uri',
-            existing_type=mysql.VARCHAR(length=255, charset='utf8mb4', collation='utf8mb4_bin'),
+            existing_type=mysql.VARCHAR(length=255, charset='utf8mb4', collation='utf8mb4_0900_bin'),
             type_=sa.String(length=255),
             existing_nullable=False,
             nullable=False,

@@ -6,6 +6,7 @@ from flask import current_app
 from spiffworkflow_backend.exceptions.api_error import ApiError
 from spiffworkflow_backend.models.db import db
 from spiffworkflow_backend.models.secret_model import SecretModel
+from spiffworkflow_backend.utils.db_utils import exact_string_match
 
 
 class SecretService:
@@ -52,7 +53,7 @@ class SecretService:
 
     @staticmethod
     def get_secret(key: str) -> SecretModel:
-        secret = db.session.query(SecretModel).filter(SecretModel.key == key).first()
+        secret = db.session.query(SecretModel).filter(exact_string_match(SecretModel.key, key)).first()
         if isinstance(secret, SecretModel):
             return secret
         else:
@@ -70,7 +71,7 @@ class SecretService:
         create_if_not_exists: bool | None = False,
     ) -> None:
         """Does this pass pre commit?"""
-        secret_model = SecretModel.query.filter(SecretModel.key == key).first()
+        secret_model = SecretModel.query.filter(exact_string_match(SecretModel.key, key)).first()
         if secret_model:
             value = cls._encrypt(value)
             secret_model.value = value
@@ -94,7 +95,7 @@ class SecretService:
     @staticmethod
     def delete_secret(key: str, user_id: int) -> None:
         """Delete secret."""
-        secret_model = SecretModel.query.filter(SecretModel.key == key).first()
+        secret_model = SecretModel.query.filter(exact_string_match(SecretModel.key, key)).first()
         if secret_model:
             db.session.delete(secret_model)
             try:

@@ -49,6 +49,7 @@ from spiffworkflow_backend.services.process_instance_service import ProcessInsta
 from spiffworkflow_backend.services.upsearch_service import UpsearchService
 from spiffworkflow_backend.services.user_service import UserService
 from spiffworkflow_backend.services.workflow_execution_service import TaskRunnability
+from spiffworkflow_backend.utils.db_utils import exact_string_match
 
 
 class MessageServiceError(Exception):
@@ -1045,8 +1046,8 @@ class MessageService:
     @classmethod
     def find_message_triggerable_process_model(cls, modified_message_name: str) -> MessageTriggerableProcessModel:
         message_name, process_group_identifier = MessageInstanceModel.split_modified_message_name(modified_message_name)
-        potential_matches: list[MessageTriggerableProcessModel] = MessageTriggerableProcessModel.query.filter_by(
-            message_name=message_name
+        potential_matches: list[MessageTriggerableProcessModel] = MessageTriggerableProcessModel.query.filter(
+            exact_string_match(MessageTriggerableProcessModel.message_name, message_name)
         ).all()
         actual_matches = []
         for potential_match in potential_matches:

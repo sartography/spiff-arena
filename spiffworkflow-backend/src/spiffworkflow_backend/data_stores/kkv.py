@@ -10,6 +10,7 @@ from spiffworkflow_backend.data_stores.crud import DataStoreWriteError
 from spiffworkflow_backend.models.db import db
 from spiffworkflow_backend.models.kkv_data_store import KKVDataStoreModel
 from spiffworkflow_backend.models.kkv_data_store_entry import KKVDataStoreEntryModel
+from spiffworkflow_backend.utils.db_utils import exact_string_match
 
 
 class KKVDataStore(BpmnDataStoreSpecification, DataStoreCRUD):  # type: ignore
@@ -22,7 +23,14 @@ class KKVDataStore(BpmnDataStoreSpecification, DataStoreCRUD):  # type: ignore
 
     @staticmethod
     def existing_instance(identifier: str, location: str) -> Any:
-        return db.session.query(KKVDataStoreModel).filter_by(identifier=identifier, location=location).first()
+        return (
+            db.session.query(KKVDataStoreModel)
+            .filter(
+                exact_string_match(KKVDataStoreModel.identifier, identifier),
+                exact_string_match(KKVDataStoreModel.location, location),
+            )
+            .first()
+        )
 
     @staticmethod
     def existing_data_stores(process_group_identifiers: list[str] | None = None) -> list[dict[str, Any]]:
@@ -43,7 +51,10 @@ class KKVDataStore(BpmnDataStoreSpecification, DataStoreCRUD):  # type: ignore
     def get_data_store_query(identifier: str, process_group_identifier: str | None) -> Any:
         query = KKVDataStoreModel.query
         if process_group_identifier is not None:
-            query = query.filter_by(identifier=identifier, location=process_group_identifier)
+            query = query.filter(
+                exact_string_match(KKVDataStoreModel.identifier, identifier),
+                exact_string_match(KKVDataStoreModel.location, process_group_identifier),
+            )
         else:
             query = query.filter_by(name=identifier)
         return query.order_by(KKVDataStoreModel.name)
@@ -182,7 +193,14 @@ class KKVDataStore(BpmnDataStoreSpecification, DataStoreCRUD):  # type: ignore
         if not location:
             return
 
-        store_model = db.session.query(KKVDataStoreModel).filter_by(identifier=identifier, location=location).first()
+        store_model = (
+            db.session.query(KKVDataStoreModel)
+            .filter(
+                exact_string_match(KKVDataStoreModel.identifier, identifier),
+                exact_string_match(KKVDataStoreModel.location, location),
+            )
+            .first()
+        )
 
         if store_model is None:
             raise DataStoreWriteError(f"Unable to locate kkv data store '{identifier}'.")
@@ -199,7 +217,14 @@ class KKVDataStore(BpmnDataStoreSpecification, DataStoreCRUD):  # type: ignore
         if not location:
             return
 
-        store_model = db.session.query(KKVDataStoreModel).filter_by(identifier=identifier, location=location).first()
+        store_model = (
+            db.session.query(KKVDataStoreModel)
+            .filter(
+                exact_string_match(KKVDataStoreModel.identifier, identifier),
+                exact_string_match(KKVDataStoreModel.location, location),
+            )
+            .first()
+        )
         if store_model:
             db.session.delete(store_model)
             db.session.commit()

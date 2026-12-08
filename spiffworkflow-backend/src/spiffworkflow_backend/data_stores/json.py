@@ -11,6 +11,7 @@ from spiffworkflow_backend.models.db import db
 from spiffworkflow_backend.models.json_data_store import JSONDataStoreModel
 from spiffworkflow_backend.services.file_system_service import FileSystemService
 from spiffworkflow_backend.services.reference_cache_service import ReferenceCacheService
+from spiffworkflow_backend.utils.db_utils import exact_string_match
 
 
 class JSONDataStore(BpmnDataStoreSpecification, DataStoreCRUD):  # type: ignore
@@ -26,7 +27,14 @@ class JSONDataStore(BpmnDataStoreSpecification, DataStoreCRUD):  # type: ignore
 
     @staticmethod
     def existing_instance(identifier: str, location: str) -> Any:
-        return db.session.query(JSONDataStoreModel).filter_by(identifier=identifier, location=location).first()
+        return (
+            db.session.query(JSONDataStoreModel)
+            .filter(
+                exact_string_match(JSONDataStoreModel.identifier, identifier),
+                exact_string_match(JSONDataStoreModel.location, location),
+            )
+            .first()
+        )
 
     @staticmethod
     def existing_data_stores(process_group_identifiers: list[str] | None = None) -> list[dict[str, Any]]:
@@ -45,7 +53,10 @@ class JSONDataStore(BpmnDataStoreSpecification, DataStoreCRUD):  # type: ignore
     def get_data_store_query(identifier: str, process_group_identifier: str | None) -> Any:
         query = JSONDataStoreModel.query
         if process_group_identifier is not None:
-            query = query.filter_by(identifier=identifier, location=process_group_identifier)
+            query = query.filter(
+                exact_string_match(JSONDataStoreModel.identifier, identifier),
+                exact_string_match(JSONDataStoreModel.location, process_group_identifier),
+            )
         else:
             query = query.filter_by(name=identifier)
         return query.order_by(JSONDataStoreModel.name)
@@ -92,7 +103,10 @@ class JSONDataStore(BpmnDataStoreSpecification, DataStoreCRUD):  # type: ignore
         if not location:
             return
 
-        model = JSONDataStoreModel.query.filter_by(identifier=identifier, location=location).first()
+        model = JSONDataStoreModel.query.filter(
+            exact_string_match(JSONDataStoreModel.identifier, identifier),
+            exact_string_match(JSONDataStoreModel.location, location),
+        ).first()
         if model is None:
             raise DataStoreWriteError(f"Unable to write to data store '{identifier}' using location '{location}'.")
 
@@ -109,7 +123,10 @@ class JSONDataStore(BpmnDataStoreSpecification, DataStoreCRUD):  # type: ignore
         if not location:
             return
 
-        model = JSONDataStoreModel.query.filter_by(identifier=identifier, location=location).first()
+        model = JSONDataStoreModel.query.filter(
+            exact_string_match(JSONDataStoreModel.identifier, identifier),
+            exact_string_match(JSONDataStoreModel.location, location),
+        ).first()
         if model is None:
             raise DataStoreWriteError(f"Unable to delete data store '{identifier}' using location '{location}'.")
 

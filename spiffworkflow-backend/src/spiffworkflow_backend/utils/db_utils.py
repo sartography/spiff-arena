@@ -5,6 +5,9 @@ from collections.abc import Sequence
 from typing import Any
 
 from flask import current_app
+from sqlalchemy import LargeBinary
+from sqlalchemy import and_
+from sqlalchemy import cast
 from sqlalchemy.dialects.mysql import insert as mysql_insert
 from sqlalchemy.dialects.postgresql import insert as postgres_insert
 from sqlalchemy.dialects.sqlite import insert as sqlite_insert
@@ -15,6 +18,21 @@ from spiffworkflow_backend.models.db import db
 
 MYSQL_DUPLICATE_ENTRY_ERROR_CODE = 1062
 MYSQL_DEADLOCK_ERROR_CODE = 1213
+
+
+def exact_string_match(column: Any, value: str | None) -> Any:
+    """A filter for column == value that only matches the exact stored value.
+
+    With a case and accent insensitive collation, such as MySQL's default, column == "mykey" also finds
+    "MyKey", and "oeuvre" also finds "\u0152uvre". Permissions are matched against the requested name, so a lookup
+    that finds a differently spelled row could reach a resource that a deny on its real name should block.
+    On MySQL this adds a byte comparison of the stored value. The plain comparison stays so the index is used.
+    Postgres and sqlite already compare exactly.
+    """
+    condition = column == value
+    if value is not None and current_app.config["SPIFFWORKFLOW_BACKEND_DATABASE_TYPE"] == "mysql":
+        condition = and_(condition, cast(column, LargeBinary) == value.encode("utf-8"))
+    return condition
 
 
 def dbapi_error_code(exception: Exception) -> int | None:
