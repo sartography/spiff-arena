@@ -82,6 +82,7 @@ It provides administrator-level permissions, allowing the user to perform any ac
   /process-instance-resume/{modified_process_model_identifier}/{process_instance_id}:
   /process-instance-suspend/{modified_process_model_identifier}/{process_instance_id}:
   /process-instance-terminate/{modified_process_model_identifier}/{process_instance_id}:
+  /process-instance-list/{modified_process_model_or_group_identifier}:
   /process-instances/find-by-id/{process_instance_id}:
   /process-instances/for-me/{modified_process_model_identifier}/{process_instance_id}/task-info:
   /process-instances/for-me/{modified_process_model_identifier}/{process_instance_id}:

@@ -304,6 +304,10 @@ class TestAuthorizationService(BaseTest):
                     "read",
                 ),
                 (
+                    "/process-instance-list/some-process-group:some-process-model:*",
+                    "create",
+                ),
+                (
                     "/process-instance-run/some-process-group:some-process-model:*",
                     "create",
                 ),
@@ -438,6 +442,10 @@ class TestAuthorizationService(BaseTest):
                 (
                     "/process-instance-events/some-process-group:some-process-model/*",
                     "read",
+                ),
+                (
+                    "/process-instance-list/some-process-group:some-process-model/*",
+                    "create",
                 ),
                 (
                     "/process-instance-run/some-process-group:some-process-model/*",
@@ -843,6 +851,7 @@ class TestAuthorizationService(BaseTest):
                 ("/process-data-file-download/*", "read"),
                 ("/process-data/*", "read"),
                 ("/process-instance-events/*", "read"),
+                ("/process-instance-list/*", "create"),
                 ("/process-instance-run/*", "create"),
                 ("/process-instance-migrate/*", "create"),
                 ("/process-instance-reset/*", "create"),

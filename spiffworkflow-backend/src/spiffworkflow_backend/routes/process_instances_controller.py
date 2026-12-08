@@ -1,3 +1,4 @@
+from spiffworkflow_backend.exceptions.error import NotAuthorizedError
 from spiffworkflow_backend.exceptions.error import ProcessInstanceMigrationUnnecessaryError
 from spiffworkflow_backend.exceptions.error import ProcessInstanceMigrationError, ProcessInstanceMigrationNotSafeError
 from spiffworkflow_backend.helpers.spiff_enum import ProcessInstanceExecutionMode
@@ -50,6 +51,7 @@ from spiffworkflow_backend.services.process_instance_queue_service import Proces
 from spiffworkflow_backend.services.process_instance_queue_service import ProcessInstanceQueueService
 from spiffworkflow_backend.services.process_instance_report_service import ProcessInstanceReportService
 from spiffworkflow_backend.services.process_instance_service import ProcessInstanceService
+from spiffworkflow_backend.services.process_model_service import ProcessModelService
 from spiffworkflow_backend.services.process_instance_event_service import ProcessInstanceEventService
 from spiffworkflow_backend.services.model_sources import ModelSources
 from spiffworkflow_backend.services.task_service import TaskService
@@ -190,11 +192,22 @@ def process_instance_list(
     page: int = 1,
     per_page: int = 100,
 ) -> flask.wrappers.Response:
+    return _process_instance_list_response(body=body, page=page, per_page=per_page)
+
+
+def _process_instance_list_response(
+    *,
+    body: dict[str, Any],
+    page: int,
+    per_page: int,
+    scope_process_model_identifiers: list[str] | None = None,
+) -> flask.wrappers.Response:
     response_json = ProcessInstanceReportService.run_process_instance_report(
         report_metadata=body["report_metadata"],
         page=page,
         per_page=per_page,
         user=g.user,
+        scope_process_model_identifiers=scope_process_model_identifiers,
     )
 
     json_data_hash = JsonDataModel.create_and_insert_json_data_from_dict(body["report_metadata"])
@@ -203,6 +216,59 @@ def process_instance_list(
     response_json["report_hash"] = json_data_hash
 
     return make_response(jsonify(response_json), 200)
+
+
+def process_instance_list_for_process_model_or_group(
+    modified_process_model_or_group_identifier: str,
+    body: dict[str, Any],
+    page: int = 1,
+    per_page: int = 100,
+) -> flask.wrappers.Response:
+    """List the process instances of one process model, or of every process model under one process group.
+
+    The identifier is in the path so permissions can be given per process model or group.
+    """
+    identifier = ProcessModelInfo.unmodify_process_identifier_from_path_param(modified_process_model_or_group_identifier)
+    identifier_parts = identifier.split("/")
+    candidate_process_model_identifiers = None
+    is_process_model = False
+    if "" not in identifier_parts and "." not in identifier_parts and ".." not in identifier_parts:
+        if ProcessModelService.is_process_model_identifier(identifier):
+            candidate_process_model_identifiers = [identifier]
+            is_process_model = True
+        elif ProcessModelService.is_process_group_identifier(identifier):
+            # exact ids, not a LIKE prefix: LIKE can be case insensitive and cannot use the index
+            process_models = ProcessModelService.get_process_models(process_group_id=identifier, recursive=True)
+            candidate_process_model_identifiers = [process_model.id for process_model in process_models]
+    if candidate_process_model_identifiers is None:
+        raise ApiError(
+            error_code="process_model_or_group_not_found",
+            message=f"Could not find a process model or process group with identifier: {identifier}",
+            status_code=404,
+        )
+
+    # Check each model with exact matching. The request-level check uses SQL LIKE, where "_" matches any character
+    # and matching can ignore case, so a grant on list_group would otherwise also allow listXgroup or LIST_GROUP.
+    # This also makes a deny on one model apply to the list of its group.
+    permission_assignments = AuthorizationService.all_permission_assignments_for_user(user=g.user)
+    scope_process_model_identifiers = [
+        process_model_identifier
+        for process_model_identifier in candidate_process_model_identifiers
+        if AuthorizationService.permission_assignments_include(
+            permission_assignments,
+            "create",
+            f"/process-instance-list/{ProcessModelInfo.modify_process_identifier_for_path_param(process_model_identifier)}",
+        )
+    ]
+    if is_process_model and not scope_process_model_identifiers:
+        raise NotAuthorizedError(f"User {g.user.username} is not authorized to list process instances of {identifier}")
+
+    return _process_instance_list_response(
+        body=body,
+        page=page,
+        per_page=per_page,
+        scope_process_model_identifiers=scope_process_model_identifiers,
+    )
 
 
 def process_instance_report_show(
