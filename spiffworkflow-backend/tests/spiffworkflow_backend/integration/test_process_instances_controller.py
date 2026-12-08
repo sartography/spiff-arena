@@ -481,6 +481,12 @@ class TestProcessInstancesController(BaseTest):
         support_user = self.find_or_create_user("support_user")
         UserService.add_user_to_group_by_group_identifier(support_user, "list_group_support")
         AuthorizationService.add_permission_from_uri_or_macro("list_group_support", "all", "PG:list_group:sub_group")
+        restricted_user = self.find_or_create_user("restricted_user")
+        UserService.add_user_to_group_by_group_identifier(restricted_user, "list_group_restricted")
+        AuthorizationService.add_permission_from_uri_or_macro("list_group_restricted", "all", "PG:list_group")
+        AuthorizationService.add_permission_from_uri_or_macro(
+            "list_group_restricted", "DENY:create", "/process-instance-list/list_group:model_a"
+        )
         starter = self.find_or_create_user("starter")
         UserService.add_user_to_group_by_group_identifier(starter, "list_group_starters")
         AuthorizationService.add_permission_from_uri_or_macro("list_group_starters", "start", "PG:list_group")
@@ -527,6 +533,9 @@ class TestProcessInstancesController(BaseTest):
                 json={"report_metadata": self.empty_report_metadata_body()},
             )
             assert response.status_code == 403
+
+        # a deny on one model also removes it from the list of its group
+        assert list_ids(restricted_user, "list_group") == [instance_b.id]
 
         # start permissions do not give access to the list
         response = client.post(

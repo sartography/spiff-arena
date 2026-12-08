@@ -167,7 +167,7 @@ permissions:
     uri: /process-instance-list/my-group:*
 ```
 
-This does not grant access to instance details. A `deny` on one process model does not remove it from the list of its process group.
+This does not grant access to instance details.
 
 ## Site Administration
 

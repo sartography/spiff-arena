@@ -236,7 +236,17 @@ def process_instance_list_for_process_model_or_group(
         elif ProcessModelService.is_process_group_identifier(identifier):
             # exact ids, not a LIKE prefix: LIKE can be case insensitive and cannot use the index
             process_models = ProcessModelService.get_process_models(process_group_id=identifier, recursive=True)
-            scope_process_model_identifiers = [process_model.id for process_model in process_models]
+            # leave out models the user may not list, so a deny on one model also applies to the list of its group
+            permission_assignments = AuthorizationService.all_permission_assignments_for_user(user=g.user)
+            scope_process_model_identifiers = [
+                process_model.id
+                for process_model in process_models
+                if AuthorizationService.permission_assignments_include(
+                    permission_assignments,
+                    "create",
+                    f"/process-instance-list/{ProcessModelInfo.modify_process_identifier_for_path_param(process_model.id)}",
+                )
+            ]
     if scope_process_model_identifiers is None:
         raise ApiError(
             error_code="process_model_or_group_not_found",
