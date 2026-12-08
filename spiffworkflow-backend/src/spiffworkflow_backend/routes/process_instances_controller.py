@@ -1,3 +1,4 @@
+from spiffworkflow_backend.exceptions.error import NotAuthorizedError
 from spiffworkflow_backend.exceptions.error import ProcessInstanceMigrationUnnecessaryError
 from spiffworkflow_backend.exceptions.error import ProcessInstanceMigrationError, ProcessInstanceMigrationNotSafeError
 from spiffworkflow_backend.helpers.spiff_enum import ProcessInstanceExecutionMode
@@ -229,30 +230,38 @@ def process_instance_list_for_process_model_or_group(
     """
     identifier = ProcessModelInfo.unmodify_process_identifier_from_path_param(modified_process_model_or_group_identifier)
     identifier_parts = identifier.split("/")
-    scope_process_model_identifiers = None
+    candidate_process_model_identifiers = None
+    is_process_model = False
     if "" not in identifier_parts and "." not in identifier_parts and ".." not in identifier_parts:
         if ProcessModelService.is_process_model_identifier(identifier):
-            scope_process_model_identifiers = [identifier]
+            candidate_process_model_identifiers = [identifier]
+            is_process_model = True
         elif ProcessModelService.is_process_group_identifier(identifier):
             # exact ids, not a LIKE prefix: LIKE can be case insensitive and cannot use the index
             process_models = ProcessModelService.get_process_models(process_group_id=identifier, recursive=True)
-            # leave out models the user may not list, so a deny on one model also applies to the list of its group
-            permission_assignments = AuthorizationService.all_permission_assignments_for_user(user=g.user)
-            scope_process_model_identifiers = [
-                process_model.id
-                for process_model in process_models
-                if AuthorizationService.permission_assignments_include(
-                    permission_assignments,
-                    "create",
-                    f"/process-instance-list/{ProcessModelInfo.modify_process_identifier_for_path_param(process_model.id)}",
-                )
-            ]
-    if scope_process_model_identifiers is None:
+            candidate_process_model_identifiers = [process_model.id for process_model in process_models]
+    if candidate_process_model_identifiers is None:
         raise ApiError(
             error_code="process_model_or_group_not_found",
             message=f"Could not find a process model or process group with identifier: {identifier}",
             status_code=404,
         )
+
+    # Check each model with exact matching. The request-level check uses SQL LIKE, where "_" matches any character
+    # and matching can ignore case, so a grant on list_group would otherwise also allow listXgroup or LIST_GROUP.
+    # This also makes a deny on one model apply to the list of its group.
+    permission_assignments = AuthorizationService.all_permission_assignments_for_user(user=g.user)
+    scope_process_model_identifiers = [
+        process_model_identifier
+        for process_model_identifier in candidate_process_model_identifiers
+        if AuthorizationService.permission_assignments_include(
+            permission_assignments,
+            "create",
+            f"/process-instance-list/{ProcessModelInfo.modify_process_identifier_for_path_param(process_model_identifier)}",
+        )
+    ]
+    if is_process_model and not scope_process_model_identifiers:
+        raise NotAuthorizedError(f"User {g.user.username} is not authorized to list process instances of {identifier}")
 
     return _process_instance_list_response(
         body=body,

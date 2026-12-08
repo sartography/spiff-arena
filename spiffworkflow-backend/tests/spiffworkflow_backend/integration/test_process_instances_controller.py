@@ -477,6 +477,11 @@ class TestProcessInstancesController(BaseTest):
         instance_c = self.create_process_instance_from_process_model(process_model=model_in_other_group, user=initiator)
         self.create_process_instance_from_process_model(process_model=model_in_wildcard_group, user=initiator)
         self.create_process_instance_from_process_model(process_model=model_in_upper_case_group, user=initiator)
+        # differs from list_group/model_a only in case, which MySQL's default collation would treat as equal
+        case_variant_instance = self.create_process_instance_from_process_model(process_model=model_in_group, user=initiator)
+        case_variant_instance.process_model_identifier = "LIST_GROUP/model_a"
+        db.session.add(case_variant_instance)
+        db.session.commit()
 
         support_user = self.find_or_create_user("support_user")
         UserService.add_user_to_group_by_group_identifier(support_user, "list_group_support")
@@ -536,6 +541,24 @@ class TestProcessInstancesController(BaseTest):
 
         # a deny on one model also removes it from the list of its group
         assert list_ids(restricted_user, "list_group") == [instance_b.id]
+
+        # a grant on list_group does not cover look-alikes that the request-level SQL LIKE check can match:
+        # "_" matches any character there, and sqlite and MySQL's default collation ignore case
+        for identifier in ["listXgroup:model_d", "LIST_GROUP:model_e"]:
+            response = client.post(
+                f"/v1.0/process-instance-list/{identifier}",
+                headers=self.logged_in_headers(restricted_user, additional_headers={"Content-type": "application/json"}),
+                json={"report_metadata": self.empty_report_metadata_body()},
+            )
+            assert response.status_code == 403, identifier
+        for identifier in ["listXgroup", "LIST_GROUP"]:
+            response = client.post(
+                f"/v1.0/process-instance-list/{identifier}",
+                headers=self.logged_in_headers(restricted_user, additional_headers={"Content-type": "application/json"}),
+                json={"report_metadata": self.empty_report_metadata_body()},
+            )
+            # the request-level check may let a case variant through, but then no model in it is listed
+            assert response.status_code == 403 or response.json()["results"] == [], identifier
 
         # start permissions do not give access to the list
         response = client.post(

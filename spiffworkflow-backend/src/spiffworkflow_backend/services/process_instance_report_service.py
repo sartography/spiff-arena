@@ -6,8 +6,10 @@ from typing import Any
 import sqlalchemy
 from flask import current_app
 from flask_sqlalchemy.query import Query
+from sqlalchemy import LargeBinary
 from sqlalchemy import and_
 from sqlalchemy import case
+from sqlalchemy import cast
 from sqlalchemy import func
 from sqlalchemy import or_
 from sqlalchemy.orm import aliased
@@ -745,6 +747,14 @@ class ProcessInstanceReportService:
             process_instance_query = process_instance_query.filter(
                 ProcessInstanceModel.process_model_identifier.in_(scope_process_model_identifiers)  # type: ignore
             )
+            if current_app.config["SPIFFWORKFLOW_BACKEND_DATABASE_TYPE"] == "mysql":
+                # MySQL's default collation ignores case and accents, so the IN above can also match LIST_GROUP/model_a
+                # for list_group/model_a. The IN still uses the index; this byte comparison makes the match exact.
+                process_instance_query = process_instance_query.filter(
+                    cast(ProcessInstanceModel.process_model_identifier, LargeBinary).in_(
+                        [identifier.encode("utf-8") for identifier in scope_process_model_identifiers]
+                    )
+                )
 
         process_status = cls.get_filter_value(filters, "process_status")
         if process_status is not None:
