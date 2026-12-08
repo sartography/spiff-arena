@@ -6,8 +6,10 @@ from typing import Any
 import sqlalchemy
 from flask import current_app
 from flask_sqlalchemy.query import Query
+from sqlalchemy import LargeBinary
 from sqlalchemy import and_
 from sqlalchemy import case
+from sqlalchemy import cast
 from sqlalchemy import func
 from sqlalchemy import or_
 from sqlalchemy.orm import aliased
@@ -734,10 +736,25 @@ class ProcessInstanceReportService:
         user: UserModel | None = None,
         page: int = 1,
         per_page: int = 100,
+        scope_process_model_identifiers: list[str] | None = None,
     ) -> dict:
         restrict_human_tasks_to_user = None
         filters = report_metadata["filter_by"]
         process_instance_query = cls.get_basic_query(filters)
+
+        # the scope comes from the url path, not from the report, so the report filters cannot widen it
+        if scope_process_model_identifiers is not None:
+            process_instance_query = process_instance_query.filter(
+                ProcessInstanceModel.process_model_identifier.in_(scope_process_model_identifiers)  # type: ignore
+            )
+            if current_app.config["SPIFFWORKFLOW_BACKEND_DATABASE_TYPE"] == "mysql":
+                # MySQL's default collation ignores case and accents, so the IN above can also match LIST_GROUP/model_a
+                # for list_group/model_a. The IN still uses the index; this byte comparison makes the match exact.
+                process_instance_query = process_instance_query.filter(
+                    cast(ProcessInstanceModel.process_model_identifier, LargeBinary).in_(
+                        [identifier.encode("utf-8") for identifier in scope_process_model_identifiers]
+                    )
+                )
 
         process_status = cls.get_filter_value(filters, "process_status")
         if process_status is not None:

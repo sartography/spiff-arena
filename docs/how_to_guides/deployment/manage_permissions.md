@@ -154,6 +154,21 @@ A denial always wins, so do not deny a group that also contains users who should
 
 This configuration targets participant access through `/process-instances/for-me/`. It does not revoke separately granted full instance access through `/process-instances/{model}/{id}`, or access to related APIs such as `/logs`, `/process-instance-events`, `/event-error-details`, and `/process-data-file-download`. Deny those separately if you need broader data restrictions, not just to hide the details page.
 
+### Listing Process Instances for One Process Model or Group
+
+`POST /process-instance-list/{modified_process_model_or_group_identifier}` lists the process instances of one process model, or of all process models under one process group.
+`PG` and `PM` macros with `all` grant this list. `start` does not. To grant only the list:
+
+```yaml
+permissions:
+  list-instances-for-my-group:
+    groups: [my-support-team]
+    actions: [create]
+    uri: /process-instance-list/my-group:*
+```
+
+This does not grant access to instance details.
+
 ## Site Administration
 
 Setting up permissions in a YAML file may fit your needs.

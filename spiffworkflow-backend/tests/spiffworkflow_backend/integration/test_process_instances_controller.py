@@ -7,8 +7,10 @@ from spiffworkflow_backend.models.db import db
 from spiffworkflow_backend.models.process_instance import ProcessInstanceModel
 from spiffworkflow_backend.models.process_instance import ProcessInstanceStatus
 from spiffworkflow_backend.models.user import UserModel
+from spiffworkflow_backend.services.authorization_service import AuthorizationService
 from spiffworkflow_backend.services.process_instance_runtime import ProcessInstanceRuntime
 from spiffworkflow_backend.services.spec_file_service import SpecFileService
+from spiffworkflow_backend.services.user_service import UserService
 from tests.spiffworkflow_backend.helpers.base_test import BaseTest
 from tests.spiffworkflow_backend.helpers.test_data import load_test_spec
 
@@ -443,3 +445,133 @@ class TestProcessInstancesController(BaseTest):
         milestone_names = response.json()
         assert "Privileged Model Scoped Milestone" in milestone_names
         assert "Other Model Scoped Milestone" in milestone_names
+
+    def test_process_instance_list_for_process_model_or_group(
+        self,
+        app: Flask,
+        client: TestClient,
+        with_db_and_bpmn_file_cleanup: None,
+        with_super_admin_user: UserModel,
+    ) -> None:
+        for process_group_id in ["list_group", "list_group/sub_group", "list_group_x", "listXgroup", "LIST_GROUP"]:
+            self.create_process_group(process_group_id)
+        model_in_group = load_test_spec(process_model_id="list_group/model_a", process_model_source_directory="sample")
+        model_in_subgroup = load_test_spec(
+            process_model_id="list_group/sub_group/model_b", process_model_source_directory="hello_world"
+        )
+        # same prefix as list_group but a different group
+        model_in_other_group = load_test_spec(
+            process_model_id="list_group_x/model_c", process_model_source_directory="simple_script"
+        )
+        # these would match list_group with a LIKE pattern: "_" is a wildcard and sqlite LIKE ignores case
+        model_in_wildcard_group = load_test_spec(
+            process_model_id="listXgroup/model_d", process_model_source_directory="manual_task"
+        )
+        model_in_upper_case_group = load_test_spec(
+            process_model_id="LIST_GROUP/model_e", process_model_source_directory="simple_form"
+        )
+
+        initiator = self.find_or_create_user("initiator")
+        instance_a = self.create_process_instance_from_process_model(process_model=model_in_group, user=initiator)
+        instance_b = self.create_process_instance_from_process_model(process_model=model_in_subgroup, user=initiator)
+        instance_c = self.create_process_instance_from_process_model(process_model=model_in_other_group, user=initiator)
+        self.create_process_instance_from_process_model(process_model=model_in_wildcard_group, user=initiator)
+        self.create_process_instance_from_process_model(process_model=model_in_upper_case_group, user=initiator)
+        # differs from list_group/model_a only in case, which MySQL's default collation would treat as equal
+        case_variant_instance = self.create_process_instance_from_process_model(process_model=model_in_group, user=initiator)
+        case_variant_instance.process_model_identifier = "LIST_GROUP/model_a"
+        db.session.add(case_variant_instance)
+        db.session.commit()
+
+        support_user = self.find_or_create_user("support_user")
+        UserService.add_user_to_group_by_group_identifier(support_user, "list_group_support")
+        AuthorizationService.add_permission_from_uri_or_macro("list_group_support", "all", "PG:list_group:sub_group")
+        restricted_user = self.find_or_create_user("restricted_user")
+        UserService.add_user_to_group_by_group_identifier(restricted_user, "list_group_restricted")
+        AuthorizationService.add_permission_from_uri_or_macro("list_group_restricted", "all", "PG:list_group")
+        AuthorizationService.add_permission_from_uri_or_macro(
+            "list_group_restricted", "DENY:create", "/process-instance-list/list_group:model_a"
+        )
+        starter = self.find_or_create_user("starter")
+        UserService.add_user_to_group_by_group_identifier(starter, "list_group_starters")
+        AuthorizationService.add_permission_from_uri_or_macro("list_group_starters", "start", "PG:list_group")
+
+        def list_ids(user: UserModel, identifier: str, report_metadata: dict | None = None) -> list[int]:
+            response = client.post(
+                f"/v1.0/process-instance-list/{identifier}",
+                headers=self.logged_in_headers(user, additional_headers={"Content-type": "application/json"}),
+                json={"report_metadata": report_metadata or self.empty_report_metadata_body()},
+            )
+            assert response.status_code == 200, response.text
+            return sorted(r["id"] for r in response.json()["results"])
+
+        # a process group includes models in sub groups, but not a sibling group with the same prefix
+        assert list_ids(with_super_admin_user, "list_group") == sorted([instance_a.id, instance_b.id])
+        assert list_ids(with_super_admin_user, "list_group:model_a") == [instance_a.id]
+        assert list_ids(with_super_admin_user, "list_group_x") == [instance_c.id]
+
+        # pagination is within the scope
+        response = client.post(
+            "/v1.0/process-instance-list/list_group?page=2&per_page=1",
+            headers=self.logged_in_headers(with_super_admin_user, additional_headers={"Content-type": "application/json"}),
+            json={"report_metadata": {"filter_by": [], "columns": [], "order_by": ["id"]}},
+        )
+        assert response.status_code == 200
+        assert [r["id"] for r in response.json()["results"]] == [max(instance_a.id, instance_b.id)]
+        assert response.json()["pagination"] == {"count": 1, "total": 2, "pages": 2}
+
+        # report filters can narrow the list but not widen it
+        other_model_filter = {
+            "filter_by": [{"field_name": "process_model_identifier", "field_value": model_in_other_group.id}],
+            "columns": [],
+            "order_by": [],
+        }
+        assert list_ids(with_super_admin_user, "list_group", other_model_filter) == []
+
+        # PG all permissions give access to the list for that group and models in it, and nothing above it
+        assert list_ids(support_user, "list_group:sub_group") == [instance_b.id]
+        assert list_ids(support_user, "list_group:sub_group:model_b") == [instance_b.id]
+        for identifier in ["list_group", "list_group:model_a", "list_group_x"]:
+            response = client.post(
+                f"/v1.0/process-instance-list/{identifier}",
+                headers=self.logged_in_headers(support_user, additional_headers={"Content-type": "application/json"}),
+                json={"report_metadata": self.empty_report_metadata_body()},
+            )
+            assert response.status_code == 403
+
+        # a deny on one model also removes it from the list of its group
+        assert list_ids(restricted_user, "list_group") == [instance_b.id]
+
+        # a grant on list_group does not cover look-alikes that the request-level SQL LIKE check can match:
+        # "_" matches any character there, and sqlite and MySQL's default collation ignore case
+        for identifier in ["listXgroup:model_d", "LIST_GROUP:model_e"]:
+            response = client.post(
+                f"/v1.0/process-instance-list/{identifier}",
+                headers=self.logged_in_headers(restricted_user, additional_headers={"Content-type": "application/json"}),
+                json={"report_metadata": self.empty_report_metadata_body()},
+            )
+            assert response.status_code == 403, identifier
+        for identifier in ["listXgroup", "LIST_GROUP"]:
+            response = client.post(
+                f"/v1.0/process-instance-list/{identifier}",
+                headers=self.logged_in_headers(restricted_user, additional_headers={"Content-type": "application/json"}),
+                json={"report_metadata": self.empty_report_metadata_body()},
+            )
+            # the request-level check may let a case variant through, but then no model in it is listed
+            assert response.status_code == 403 or response.json()["results"] == [], identifier
+
+        # start permissions do not give access to the list
+        response = client.post(
+            "/v1.0/process-instance-list/list_group:model_a",
+            headers=self.logged_in_headers(starter, additional_headers={"Content-type": "application/json"}),
+            json={"report_metadata": self.empty_report_metadata_body()},
+        )
+        assert response.status_code == 403
+
+        for identifier in ["does_not_exist", "list_group:..:list_group_x", "list_group:"]:
+            response = client.post(
+                f"/v1.0/process-instance-list/{identifier}",
+                headers=self.logged_in_headers(with_super_admin_user, additional_headers={"Content-type": "application/json"}),
+                json={"report_metadata": self.empty_report_metadata_body()},
+            )
+            assert response.status_code == 404
