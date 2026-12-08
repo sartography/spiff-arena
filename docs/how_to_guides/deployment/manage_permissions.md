@@ -156,12 +156,8 @@ This configuration targets participant access through `/process-instances/for-me
 
 ### Listing Process Instances for One Process Model or Group
 
-`POST /process-instance-list/{process_model_or_group_identifier}` lists the process instances of one process model, or of all process models under one process group.
-It takes the same request body as `POST /process-instances`. Report filters can narrow the list, but cannot add instances from other process models.
-Use `:` in place of `/` in the identifier, for example `/process-instance-list/my-group:my-model`.
-
-`PG` and `PM` macros with `all` grant this list. `start` does not.
-To grant only the list, give `create` on the list URL:
+`POST /process-instance-list/{modified_process_model_or_group_identifier}` lists the process instances of one process model, or of all process models under one process group.
+`PG` and `PM` macros with `all` grant this list. `start` does not. To grant only the list:
 
 ```yaml
 permissions:
@@ -171,12 +167,7 @@ permissions:
     uri: /process-instance-list/my-group:*
 ```
 
-Use `/process-instance-list/my-group:my-model` for one process model.
-This grant only shows the list. To open instance details, the group also needs `read` on `/process-instances/my-group:*`, or on `/process-instances/my-group:my-model/*` for one process model.
-
-A list for a process group shows all process models under it. It does not show instances of process models that were deleted or moved out of the group. A `deny` on one process model in the group does not remove that model from the group list.
-
-Permissions from the permissions YAML file are applied again when a user signs in. If you grant permissions with the `refresh_permissions` script in a process model, run it again after you upgrade, so existing `PG`, `PM`, and `SUPPORT` grants also include the list. This script replaces all permissions and group members that are not in the YAML file, so give it the full list of groups and permissions.
+This does not grant access to instance details. A `deny` on one process model does not remove it from the list of its process group.
 
 ## Site Administration
 
