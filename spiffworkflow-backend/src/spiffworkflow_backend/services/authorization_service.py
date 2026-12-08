@@ -1,5 +1,6 @@
 import inspect
 import re
+import unicodedata
 from dataclasses import dataclass
 from typing import Any
 
@@ -102,6 +103,7 @@ class AuthorizationService:
         # Match in python rather than with SQL LIKE. In LIKE, "_" matches any character, so a grant on list_group
         # would also match listXgroup, and depending on the database and collation, matching ignores case.
         # This is the same matching that permission_assignments_include uses for the frontend permission checks.
+        # See permission_assignment_matches_uri for how denies are matched.
         candidate_permission_assignments = (
             PermissionAssignmentModel.query.filter(PermissionAssignmentModel.principal_id.in_(principal_ids))
             .filter_by(permission=permission)
@@ -111,7 +113,7 @@ class AuthorizationService:
         permission_assignments = [
             permission_assignment
             for permission_assignment in candidate_permission_assignments
-            if cls.target_uri_matches_actual_uri(permission_assignment.permission_target.uri, target_uri_normalized)
+            if cls.permission_assignment_matches_uri(permission_assignment, target_uri_normalized)
         ]
 
         if len(permission_assignments) == 0:
@@ -156,8 +158,8 @@ class AuthorizationService:
 
         matching_permission_assignments = []
         for permission_assignment in permission_assignments:
-            if permission_assignment.permission == permission and cls.target_uri_matches_actual_uri(
-                permission_assignment.permission_target.uri, target_uri_normalized
+            if permission_assignment.permission == permission and cls.permission_assignment_matches_uri(
+                permission_assignment, target_uri_normalized
             ):
                 matching_permission_assignments.append(permission_assignment)
 
@@ -172,6 +174,28 @@ class AuthorizationService:
             if permission_assignment.grant_type == "deny":
                 return False
         return True
+
+    @classmethod
+    def permission_assignment_matches_uri(cls, permission_assignment: PermissionAssignmentModel, actual_uri: str) -> bool:
+        """Permits match exactly. Denies also match uris that differ only in case, accents or trailing spaces.
+
+        Some resources are looked up with database equality, for example secrets by key. With a case and accent
+        insensitive collation, such as MySQL's default, /secrets/MyKey and /secrets/mykey reach the same secret.
+        Matching denies loosely means a deny cannot be avoided by spelling the uri differently. A loose deny can
+        also block a different resource whose uri differs only in those ways, which fails closed.
+        """
+        target_uri = permission_assignment.permission_target.uri
+        if permission_assignment.grant_type == "deny":
+            return cls.target_uri_matches_actual_uri(
+                cls._loosely_normalized_uri(target_uri), cls._loosely_normalized_uri(actual_uri)
+            )
+        return cls.target_uri_matches_actual_uri(target_uri, actual_uri)
+
+    @staticmethod
+    def _loosely_normalized_uri(uri: str) -> str:
+        decomposed = unicodedata.normalize("NFKD", uri)
+        without_accents = "".join(character for character in decomposed if not unicodedata.combining(character))
+        return without_accents.casefold().rstrip(" ")
 
     @classmethod
     def target_uri_matches_actual_uri(cls, target_uri: str, actual_uri: str) -> bool:

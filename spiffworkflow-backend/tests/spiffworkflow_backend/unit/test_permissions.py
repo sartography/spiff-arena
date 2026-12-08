@@ -208,3 +208,46 @@ class TestPermissions(BaseTest):
         for path in ["/v1.0/process-models/listXgroup:model", "/v1.0/process-models/list_group:no_read"]:
             response = client.get(path, headers=self.logged_in_headers(user))
             assert response.status_code == 403, path
+
+    def test_denies_also_match_case_and_accent_variants(self, app: Flask, with_db_and_bpmn_file_cleanup: None) -> None:
+        # secrets are looked up with database equality, so with a case and accent insensitive collation
+        # these spellings can all reach the same secret. a deny on one spelling must cover the others.
+        user = self.find_or_create_user("secret_reader")
+        UserService.add_user_to_group_by_group_identifier(user, "secret_readers")
+        AuthorizationService.add_permission_from_uri_or_macro("secret_readers", "read", "/secrets/*")
+        AuthorizationService.add_permission_from_uri_or_macro("secret_readers", "DENY:read", "/secrets/MyKey")
+        AuthorizationService.add_permission_from_uri_or_macro("secret_readers", "DENY:read", "/secrets/team:*")
+
+        for target_uri in [
+            "/secrets/MyKey",
+            "/secrets/mykey",
+            "/secrets/MYKEY",
+            "/secrets/MyKéy",
+            "/secrets/MyKey ",
+            "/secrets/team:one",
+            "/secrets/TEAM:one",
+        ]:
+            self.assert_user_has_permission(user, "read", target_uri, expected_result=False)
+        self.assert_user_has_permission(user, "read", "/secrets/OtherKey")
+
+        # the frontend permission check uses the same matching
+        permission_assignments = AuthorizationService.all_permission_assignments_for_user(user)
+        assert not AuthorizationService.permission_assignments_include(permission_assignments, "read", "/secrets/mykey")
+        assert AuthorizationService.permission_assignments_include(permission_assignments, "read", "/secrets/OtherKey")
+
+    def test_permission_targets_that_differ_only_in_case_are_stored_separately(
+        self, app: Flask, with_db_and_bpmn_file_cleanup: None
+    ) -> None:
+        upper = AuthorizationService.find_or_create_permission_target("/process-models/team:Foo/*")
+        lower = AuthorizationService.find_or_create_permission_target("/process-models/team:foo/*")
+        assert upper.id != lower.id
+        assert upper.uri == "/process-models/team:Foo/%"
+        assert lower.uri == "/process-models/team:foo/%"
+        assert AuthorizationService.find_or_create_permission_target("/process-models/team:foo/*").id == lower.id
+
+        # a grant on one spelling does not cover the other
+        user = self.find_or_create_user("foo_editor")
+        UserService.add_user_to_group_by_group_identifier(user, "foo_editors")
+        AuthorizationService.add_permission_from_uri_or_macro("foo_editors", "update", "/process-models/team:Foo/*")
+        self.assert_user_has_permission(user, "update", "/process-models/team:Foo")
+        self.assert_user_has_permission(user, "update", "/process-models/team:foo", expected_result=False)
