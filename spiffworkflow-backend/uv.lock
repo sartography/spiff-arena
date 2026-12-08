@@ -1,10 +1,10 @@
 version = 1
-revision = 3
+revision = 5
 requires-python = ">=3.10"
 resolution-markers = [
     "python_full_version >= '3.15'",
     "python_full_version >= '3.12' and python_full_version < '3.15' and sys_platform == 'emscripten'",
-    "(python_full_version >= '3.11' and python_full_version < '3.15' and sys_platform != 'emscripten') or (python_full_version == '3.11.*' and sys_platform == 'emscripten')",
+    "python_full_version == '3.11.*' or (python_full_version >= '3.12' and python_full_version < '3.15' and sys_platform != 'emscripten')",
     "python_full_version < '3.11'",
 ]
 
@@ -71,7 +71,7 @@ version = "4.14.2"
 source = { registry = "https://pypi.org/simple" }
 resolution-markers = [
     "python_full_version >= '3.12' and python_full_version < '3.15' and sys_platform == 'emscripten'",
-    "(python_full_version >= '3.11' and python_full_version < '3.15' and sys_platform != 'emscripten') or (python_full_version == '3.11.*' and sys_platform == 'emscripten')",
+    "python_full_version == '3.11.*' or (python_full_version >= '3.12' and python_full_version < '3.15' and sys_platform != 'emscripten')",
     "python_full_version < '3.11'",
 ]
 dependencies = [
@@ -899,7 +899,7 @@ source = { registry = "https://pypi.org/simple" }
 resolution-markers = [
     "python_full_version >= '3.15'",
     "python_full_version >= '3.12' and python_full_version < '3.15' and sys_platform == 'emscripten'",
-    "(python_full_version >= '3.11' and python_full_version < '3.15' and sys_platform != 'emscripten') or (python_full_version == '3.11.*' and sys_platform == 'emscripten')",
+    "python_full_version == '3.11.*' or (python_full_version >= '3.12' and python_full_version < '3.15' and sys_platform != 'emscripten')",
 ]
 sdist = { url = "https://files.pythonhosted.org/packages/68/bc/d36966de7304047a1001a7559fbf266c464bb5d8cc85464536ef8c9bcc32/distlib-0.4.4.tar.gz", hash = "sha256:ca4175b4ac7f71223cc30ed7248c45d2b38c2439d8ee6e498ab67ed63cf3508d", size = 621304, upload-time = "2026-10-16T13:56:34.203Z" }
 wheels = [
@@ -946,7 +946,7 @@ source = { registry = "https://pypi.org/simple" }
 resolution-markers = [
     "python_full_version >= '3.15'",
     "python_full_version >= '3.12' and python_full_version < '3.15' and sys_platform == 'emscripten'",
-    "(python_full_version >= '3.11' and python_full_version < '3.15' and sys_platform != 'emscripten') or (python_full_version == '3.11.*' and sys_platform == 'emscripten')",
+    "python_full_version == '3.11.*' or (python_full_version >= '3.12' and python_full_version < '3.15' and sys_platform != 'emscripten')",
 ]
 sdist = { url = "https://files.pythonhosted.org/packages/a1/cf/05bcdacabdc0aec7dc8e19d76281bd82325df62dae3b6430e9ba57397689/filelock-4.2.10.tar.gz", hash = "sha256:fcc3c0cb8bfe7f4b3bb0e231c04b15dbad068cb3c2515f343d8fde4dce93bd5d", size = 670595, upload-time = "2026-11-09T18:58:00.54Z" }
 wheels = [
@@ -1397,7 +1397,7 @@ source = { registry = "https://pypi.org/simple" }
 resolution-markers = [
     "python_full_version >= '3.15'",
     "python_full_version >= '3.12' and python_full_version < '3.15' and sys_platform == 'emscripten'",
-    "(python_full_version >= '3.11' and python_full_version < '3.15' and sys_platform != 'emscripten') or (python_full_version == '3.11.*' and sys_platform == 'emscripten')",
+    "python_full_version == '3.11.*' or (python_full_version >= '3.12' and python_full_version < '3.15' and sys_platform != 'emscripten')",
 ]
 dependencies = [
     { name = "cryptography" },
@@ -1947,7 +1947,7 @@ source = { registry = "https://pypi.org/simple" }
 resolution-markers = [
     "python_full_version >= '3.15'",
     "python_full_version >= '3.12' and python_full_version < '3.15' and sys_platform == 'emscripten'",
-    "(python_full_version >= '3.11' and python_full_version < '3.15' and sys_platform != 'emscripten') or (python_full_version == '3.11.*' and sys_platform == 'emscripten')",
+    "python_full_version == '3.11.*' or (python_full_version >= '3.12' and python_full_version < '3.15' and sys_platform != 'emscripten')",
 ]
 sdist = { url = "https://files.pythonhosted.org/packages/7d/fa/3944b40b07da9ce895c0e6303a5ab7d53da063554f534556b134a54d6093/packaging-26.3.tar.gz", hash = "sha256:94edc256424af38762eb31306eed28beb9f0efc50a8837492c9d6fd6004aed79", size = 313412, upload-time = "2026-08-04T18:15:28.737Z" }
 wheels = [
@@ -1982,7 +1982,7 @@ source = { registry = "https://pypi.org/simple" }
 resolution-markers = [
     "python_full_version >= '3.15'",
     "python_full_version >= '3.12' and python_full_version < '3.15' and sys_platform == 'emscripten'",
-    "(python_full_version >= '3.11' and python_full_version < '3.15' and sys_platform != 'emscripten') or (python_full_version == '3.11.*' and sys_platform == 'emscripten')",
+    "python_full_version == '3.11.*' or (python_full_version >= '3.12' and python_full_version < '3.15' and sys_platform != 'emscripten')",
 ]
 sdist = { url = "https://files.pythonhosted.org/packages/d6/96/549558270586699a271a18b1111482dc3fc39baa0ef61d183e230d2c961d/platformdirs-4.14.9.tar.gz", hash = "sha256:c6b188e03ffd4dfe1bf8c4bcb47cd94711af244a9852dbff60297bd753684d5d", size = 87729, upload-time = "2026-11-27T20:53:44.721Z" }
 wheels = [
@@ -2730,19 +2730,29 @@ wheels = [
 
 [[package]]
 name = "spiff-arena-common"
-version = "0.1.38"
+version = "0.1.61"
 source = { registry = "https://pypi.org/simple" }
-sdist = { url = "https://files.pythonhosted.org/packages/11/e3/2919bd60af62b3e65c0225490fe80497540dfe667e5a3809df6f3fecb5b3/spiff_arena_common-0.1.38.tar.gz", hash = "sha256:ca693f81373009e1ccb205468eac2e0cfa6c6c27dc1bdd0c14a805e951db924f", size = 21985, upload-time = "2026-06-18T14:10:51.405Z" }
+dependencies = [
+    { name = "jinja2" },
+    { name = "jsonschema" },
+    { name = "pytz" },
+    { name = "spiffworkflow" },
+]
+sdist = { url = "https://files.pythonhosted.org/packages/7e/2d/097e17f5da302b67acd55e4bdccc372dd9f7354a5f46b9a44f1bf2454c34/spiff_arena_common-0.1.61.tar.gz", hash = "sha256:c83d2a398e8362acba6f43118b4eff4b99a37e06b69f19daf382c172648e778e", size = 35308, upload-time = "2026-12-08T23:53:26.189Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/ba/77/90644c08d591875ceab4c221dec4bc12194da1183c4a6eb3b36a9fe75608/spiff_arena_common-0.1.38-py3-none-any.whl", hash = "sha256:6f40feb3b6e649bde10a72f7643890bc921e4996de2605cf59db03642dd68a7d", size = 14678, upload-time = "2026-06-18T14:10:50.433Z" },
+    { url = "https://files.pythonhosted.org/packages/04/d2/aeea485f5b3c2c3f5288d7541203bbda6b5dfe93834a8dde927970441cc2/spiff_arena_common-0.1.61-py3-none-any.whl", hash = "sha256:cab6f1b97aec54356d1bece49c071a72fc1ef17daa6ce425982f60d3a01ee5e5", size = 20235, upload-time = "2026-12-08T23:53:25.111Z" },
 ]
 
 [[package]]
 name = "spiffworkflow"
-version = "3.2.0"
-source = { git = "https://github.com/sartography/SpiffWorkflow?branch=main#d1a836f813adaaecca05c794cf1a9531d4e88ee0" }
+version = "3.2.1a1796662123"
+source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "lxml" },
+]
+sdist = { url = "https://files.pythonhosted.org/packages/cc/b8/1658c72cf95c0d2e9ba4d490ba511a7b134c2de8c95c513b41f044984c1c/spiffworkflow-3.2.1a1796662123.tar.gz", hash = "sha256:4f3201b586d2993d58f4a817a5ec1d7ce9086739125eb916c6c17dd5310fccdf", size = 184979, upload-time = "2026-12-07T16:48:56.503Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/b6/73/0f2cf12f0db43ae8d068e9828abe37328cf5f11d4b92ac041247e465cd5b/spiffworkflow-3.2.1a1796662123-py3-none-any.whl", hash = "sha256:0679645264921b9e231c7e78ff03e1d4ff5cdbddfcb3a8751b637438c0259f5d", size = 321998, upload-time = "2026-12-07T16:48:55.391Z" },
 ]
 
 [[package]]
@@ -2856,8 +2866,8 @@ requires-dist = [
     { name = "restrictedpython", specifier = ">=8.5" },
     { name = "security", specifier = ">=1.3.1" },
     { name = "sentry-sdk", extras = ["flask"], specifier = ">=2.26" },
-    { name = "spiff-arena-common", specifier = ">=0.1.37" },
-    { name = "spiffworkflow", git = "https://github.com/sartography/SpiffWorkflow?branch=main" },
+    { name = "spiff-arena-common", specifier = "==0.1.61" },
+    { name = "spiffworkflow", specifier = "==3.2.1a1796662123" },
     { name = "spiffworkflow-connector-command", git = "https://github.com/sartography/spiffworkflow-connector-command.git?branch=main" },
     { name = "sqlalchemy", specifier = ">=2.0.31" },
     { name = "sqlalchemy-stubs", git = "https://github.com/burnettk/sqlalchemy-stubs.git?branch=scoped-session-delete" },
@@ -3090,7 +3100,7 @@ source = { registry = "https://pypi.org/simple" }
 resolution-markers = [
     "python_full_version >= '3.15'",
     "python_full_version >= '3.12' and python_full_version < '3.15' and sys_platform == 'emscripten'",
-    "(python_full_version >= '3.11' and python_full_version < '3.15' and sys_platform != 'emscripten') or (python_full_version == '3.11.*' and sys_platform == 'emscripten')",
+    "python_full_version == '3.11.*' or (python_full_version >= '3.12' and python_full_version < '3.15' and sys_platform != 'emscripten')",
 ]
 sdist = { url = "https://files.pythonhosted.org/packages/d0/02/5f549b1ad5da6267ed1e1fac2eef69257b1979cc812497002499b7895ff9/tornado-6.6.tar.gz", hash = "sha256:34c4aa916d7f2b2d5cadee2c6850f5a4a7f3d688cbf58399ea9bd3057af4abd5", size = 617998, upload-time = "2026-10-21T15:31:04.733Z" }
 wheels = [
@@ -3433,7 +3443,7 @@ source = { registry = "https://pypi.org/simple" }
 resolution-markers = [
     "python_full_version >= '3.15'",
     "python_full_version >= '3.12' and python_full_version < '3.15' and sys_platform == 'emscripten'",
-    "(python_full_version >= '3.11' and python_full_version < '3.15' and sys_platform != 'emscripten') or (python_full_version == '3.11.*' and sys_platform == 'emscripten')",
+    "python_full_version == '3.11.*' or (python_full_version >= '3.12' and python_full_version < '3.15' and sys_platform != 'emscripten')",
 ]
 dependencies = [
     { name = "distlib", version = "0.4.4", source = { registry = "https://pypi.org/simple" } },
@@ -3686,7 +3696,7 @@ source = { registry = "https://pypi.org/simple" }
 resolution-markers = [
     "python_full_version >= '3.15'",
     "python_full_version >= '3.12' and python_full_version < '3.15' and sys_platform == 'emscripten'",
-    "(python_full_version >= '3.11' and python_full_version < '3.15' and sys_platform != 'emscripten') or (python_full_version == '3.11.*' and sys_platform == 'emscripten')",
+    "python_full_version == '3.11.*' or (python_full_version >= '3.12' and python_full_version < '3.15' and sys_platform != 'emscripten')",
 ]
 sdist = { url = "https://files.pythonhosted.org/packages/75/79/590c5f0cc7d1661195aeefccb0e342b79f4c77d368d526d028821a390332/websockets-17.4.tar.gz", hash = "sha256:09d3939b70df0c8ad2da145ebd50978bccaee1d565e838b0e7921a34d38571eb", size = 191391, upload-time = "2026-10-30T15:10:35.873Z" }
 wheels = [
