@@ -453,19 +453,19 @@ class ProcessModelService(FileSystemService):
     def process_model_identifiers_with_permission_for_user(
         cls, user: UserModel, permission_to_check: str, permission_base_uri: str, process_model_identifiers: list[str]
     ) -> list[str]:
-        # if user has access to uri/* with that permission then there's no reason to check each one individually
-        guid_of_non_existent_item_to_check_perms_against = str(uuid.uuid4())
-        has_permission = AuthorizationService.user_has_permission(
-            user=user,
-            permission=permission_to_check,
-            target_uri=f"{permission_base_uri}/{guid_of_non_existent_item_to_check_perms_against}",
-        )
-
-        # if user has access to uri/* with that permission then there's no reason to check each one individually
-        if has_permission:
-            return process_model_identifiers
-
         permission_assignments = AuthorizationService.all_permission_assignments_for_user(user=user)
+
+        # if user has access to uri/* with that permission then there's no reason to check each one individually,
+        # unless a deny could apply to some of them
+        has_deny = any(pa.grant_type == "deny" and pa.permission == permission_to_check for pa in permission_assignments)
+        if not has_deny:
+            guid_of_non_existent_item_to_check_perms_against = str(uuid.uuid4())
+            if AuthorizationService.permission_assignments_include(
+                permission_assignments=permission_assignments,
+                permission=permission_to_check,
+                target_uri=f"{permission_base_uri}/{guid_of_non_existent_item_to_check_perms_against}",
+            ):
+                return process_model_identifiers
 
         permitted_process_model_identifiers = []
         for process_model_identifier in process_model_identifiers:

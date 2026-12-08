@@ -327,6 +327,24 @@ class TestProcessModelService(BaseTest):
         process_models = ProcessModelService.get_process_models_for_api(user=user, recursive=True, filter_runnable_by_user=True)
         assert len(process_models) == 1
 
+    def test_process_model_identifiers_with_permission_for_user_respects_deny(
+        self,
+        app: Flask,
+        with_db_and_bpmn_file_cleanup: None,
+    ) -> None:
+        user = self.find_or_create_user("deny_user")
+        UserService.add_user_to_group_by_group_identifier(user, "deny_group")
+        AuthorizationService.add_permission_from_uri_or_macro("deny_group", "create", "/process-instances/*")
+        AuthorizationService.add_permission_from_uri_or_macro("deny_group", "DENY:create", "/process-instances/a:denied")
+
+        permitted = ProcessModelService.process_model_identifiers_with_permission_for_user(
+            user=user,
+            permission_to_check="create",
+            permission_base_uri="/v1.0/process-instances",
+            process_model_identifiers=["a/allowed", "a/denied"],
+        )
+        assert permitted == ["a/allowed"]
+
     @pytest.mark.skipif(
         sys.platform == "win32",
         reason="tmp file path is not valid xml for windows and it doesn't matter",
