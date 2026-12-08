@@ -29,9 +29,12 @@ class TestExactNameLookups(BaseTest):
     ) -> None:
         SecretService.add_secret("MyKey", "the_value", with_super_admin_user.id)
         SecretService.add_secret("Œuvre", "other_value", with_super_admin_user.id)
+        # ø does not decompose, so it is not covered by the broader deny matching, but MySQL's default collation
+        # still treats tøken and token as equal
+        SecretService.add_secret("token", "token_value", with_super_admin_user.id)
         assert SecretService.get_secret("MyKey").key == "MyKey"
 
-        for key in [*SPELLING_VARIANTS, "oeuvre", "OEuvre"]:
+        for key in [*SPELLING_VARIANTS, "oeuvre", "OEuvre", "tøken"]:
             with pytest.raises(ApiError):
                 SecretService.get_secret(key)
             with pytest.raises(ApiError):
@@ -48,6 +51,10 @@ class TestExactNameLookups(BaseTest):
         response = client.get("/v1.0/secrets/show-value/oeuvre", headers=self.logged_in_headers(user))
         assert response.status_code != 200
         assert "other_value" not in response.text
+        AuthorizationService.add_permission_from_uri_or_macro("secret_readers", "DENY:read", "/secrets/show-value/token")
+        response = client.get("/v1.0/secrets/show-value/tøken", headers=self.logged_in_headers(user))
+        assert response.status_code != 200
+        assert "token_value" not in response.text
 
     def test_data_store_and_message_lookups_only_find_the_exact_name(
         self,

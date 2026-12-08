@@ -370,8 +370,7 @@ class TestProcessModelService(BaseTest):
             )
             process_groups = ProcessModelService.get_process_groups_for_api(user=user)
         assert permitted == ["a/allowed"]
-        # the per-group check only counts wildcards that end at a ":" boundary, so neither group is listed
-        assert "b_group" not in [process_group.id for process_group in process_groups]
+        assert [process_group.id for process_group in process_groups] == ["a_group"]
 
     @pytest.mark.skipif(
         sys.platform == "win32",

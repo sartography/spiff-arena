@@ -576,15 +576,6 @@ class ProcessModelService(FileSystemService):
         return process_groups
 
     @classmethod
-    def _uri_ancestor_prefixes(cls, target_uri: str) -> list[str]:
-        uri_parts = target_uri.rsplit("/", 1)
-        if len(uri_parts) != 2 or uri_parts[1] == "":
-            return [target_uri]
-        base_uri, identifier = uri_parts
-        segments = identifier.split(":")
-        return [f"{base_uri}/{':'.join(segments[0 : index + 1])}" for index in range(len(segments))]
-
-    @classmethod
     def _modified_group_id_ancestors(cls, modified_group_id: str, include_self: bool = True) -> list[str]:
         segments = [segment for segment in modified_group_id.split(":") if segment]
         max_segments = len(segments) if include_self else len(segments) - 1
@@ -611,17 +602,24 @@ class ProcessModelService(FileSystemService):
             is_permit = grant_type == PermitDeny.permit.value
             is_deny = grant_type == PermitDeny.deny.value
 
-            if target_uri.startswith("/process-groups/"):
+            # wildcards are stored without the "%" and matched like AuthorizationService.target_uri_matches_actual_uri,
+            # so partial prefixes like /process-groups/a* and broader ones like /* work too
+            if target_uri.endswith("%") and "/process-groups/".startswith(target_uri.removesuffix("%")):
+                if is_permit:
+                    index["wildcard_permit_prefixes"].add(target_uri.removesuffix("%"))
+                elif is_deny:
+                    index["wildcard_deny_prefixes"].add(target_uri.removesuffix("%"))
+            elif target_uri.startswith("/process-groups/"):
                 if target_uri.endswith("%"):
                     normalized_uri = target_uri.removesuffix("%").removesuffix(":").removesuffix("/")
                     if is_permit:
-                        index["wildcard_permit_prefixes"].add(normalized_uri)
+                        index["wildcard_permit_prefixes"].add(target_uri.removesuffix("%"))
                         modified_group_id = normalized_uri.removeprefix("/process-groups/")
                         index["descendant_permitted_group_ids"].update(
                             cls._modified_group_id_ancestors(modified_group_id, include_self=True)
                         )
                     elif is_deny:
-                        index["wildcard_deny_prefixes"].add(normalized_uri)
+                        index["wildcard_deny_prefixes"].add(target_uri.removesuffix("%"))
                 else:
                     if is_permit:
                         index["exact_permit_uris"].add(target_uri)
@@ -642,13 +640,11 @@ class ProcessModelService(FileSystemService):
         return index
 
     @classmethod
-    def _permission_index_matches_target_uri(
-        cls, target_uri: str, ancestor_prefixes: list[str], exact_uris: set[str], wildcard_prefixes: set[str]
-    ) -> bool:
+    def _permission_index_matches_target_uri(cls, target_uri: str, exact_uris: set[str], wildcard_prefixes: set[str]) -> bool:
         if target_uri in exact_uris:
             return True
-        for ancestor_uri in ancestor_prefixes:
-            if ancestor_uri in wildcard_prefixes:
+        for wildcard_prefix in wildcard_prefixes:
+            if target_uri.startswith(wildcard_prefix) or target_uri == wildcard_prefix.removesuffix(":").removesuffix("/"):
                 return True
         return False
 
@@ -661,16 +657,13 @@ class ProcessModelService(FileSystemService):
         for process_group in process_groups:
             modified_process_group_id = ProcessModelInfo.modify_process_identifier_for_path_param(process_group.id)
             target_uri = f"{permission_base_uri}/{modified_process_group_id}"
-            ancestor_prefixes = cls._uri_ancestor_prefixes(target_uri)
             has_direct_deny = cls._permission_index_matches_target_uri(
                 target_uri=target_uri,
-                ancestor_prefixes=ancestor_prefixes,
                 exact_uris=permission_index["exact_deny_uris"],
                 wildcard_prefixes=permission_index["wildcard_deny_prefixes"],
             )
             has_direct_permit = cls._permission_index_matches_target_uri(
                 target_uri=target_uri,
-                ancestor_prefixes=ancestor_prefixes,
                 exact_uris=permission_index["exact_permit_uris"],
                 wildcard_prefixes=permission_index["wildcard_permit_prefixes"],
             )

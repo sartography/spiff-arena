@@ -68,19 +68,8 @@ To allow reading and DISALLOW updating, it would look like this:
 
 ### How URIs Are Matched
 
-A `*` is only allowed at the end of a `uri`, where it matches anything that follows.
-Every other character, including `_`, matches only itself.
-For example, `/process-groups/my_group:*` covers `my_group` and everything under it, but not `myXgroup` or `my-group`.
-
-Permits and denies are matched differently:
-
-- A permit matches its `uri` exactly, including case. A permit on `/secrets/MyKey` does not cover `/secrets/mykey`.
-- A deny also covers spellings of its `uri` that differ only in case, accents, or trailing spaces. A deny on `/secrets/MyKey` also blocks `/secrets/mykey` and `/secrets/MyKéy`.
-
-This difference is deliberate.
-Some resources are looked up in the database, and depending on the database, its collation can treat several spellings as the same resource.
-Matching denies more broadly keeps a deny from being bypassed by spelling the uri differently.
-The cost is that a deny can also block a different resource whose name differs from the denied one only in those ways.
+A `*` is only allowed at the end of a `uri`. Every other character matches only itself, so `/process-groups/my_group:*` does not cover `my-group`.
+Permits match exactly, including case. A deny also covers spellings that differ only in case, accents, or trailing spaces, such as `/secrets/mykey` for a deny on `/secrets/MyKey`.
 
 ## Default Permissions and User Groups\*\*
 
