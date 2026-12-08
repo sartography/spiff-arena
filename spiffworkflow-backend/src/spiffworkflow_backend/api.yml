@@ -1186,37 +1186,11 @@ paths:
       summary: Returns a list of process instances.
       tags:
         - Process Instances
-      requestBody: &process_instance_list_request_body
-        description: Report dictionary to use.
-        required: true
-        content:
-          application/json:
-            schema:
-              type: object
-              properties:
-                report_metadata:
-                  $ref: "#/components/schemas/ReportMetadata"
-              required:
-                - report_metadata
-      responses: &process_instance_list_responses
+      requestBody:
+        $ref: "#/components/requestBodies/ProcessInstanceList"
+      responses:
         "200":
-          description: Process instances matching the report criteria.
-          content:
-            application/json:
-              schema:
-                type: object
-                properties:
-                  report_metadata:
-                    $ref: "#/components/schemas/ReportMetadata"
-                  results:
-                    type: array
-                    items:
-                      $ref: "#/components/schemas/Workflow"
-                  pagination:
-                    $ref: "#/components/schemas/Pagination"
-                  report_hash:
-                    type: string
-                    description: Hash reference for this report metadata
+          $ref: "#/components/responses/ProcessInstanceList"
 
   /process-instance-list/{modified_process_model_or_group_identifier}:
     parameters:
@@ -1243,8 +1217,11 @@ paths:
       summary: Returns a list of process instances for a process model or process group. Report filters cannot widen the list beyond that process model or process group.
       tags:
         - Process Instances
-      requestBody: *process_instance_list_request_body
-      responses: *process_instance_list_responses
+      requestBody:
+        $ref: "#/components/requestBodies/ProcessInstanceList"
+      responses:
+        "200":
+          $ref: "#/components/responses/ProcessInstanceList"
 
   /extensions:
     get:
@@ -4191,6 +4168,38 @@ paths:
           description: The requested data store.
 
 components:
+  requestBodies:
+    ProcessInstanceList:
+      description: Report dictionary to use.
+      required: true
+      content:
+        application/json:
+          schema:
+            type: object
+            properties:
+              report_metadata:
+                $ref: "#/components/schemas/ReportMetadata"
+            required:
+              - report_metadata
+  responses:
+    ProcessInstanceList:
+      description: Process instances matching the report criteria.
+      content:
+        application/json:
+          schema:
+            type: object
+            properties:
+              report_metadata:
+                $ref: "#/components/schemas/ReportMetadata"
+              results:
+                type: array
+                items:
+                  $ref: "#/components/schemas/Workflow"
+              pagination:
+                $ref: "#/components/schemas/Pagination"
+              report_hash:
+                type: string
+                description: Hash reference for this report metadata
   schemas:
     BpmnEvent:
       type: object
