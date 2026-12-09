@@ -5,6 +5,8 @@ from dataclasses import dataclass
 from typing import Any
 from uuid import uuid4
 
+from flask import current_app
+from flask import has_app_context
 from flask_sqlalchemy.query import Query
 from sqlalchemy import ForeignKey
 from sqlalchemy import desc
@@ -19,6 +21,10 @@ from spiffworkflow_backend.models.db import db
 from spiffworkflow_backend.models.future_task import FutureTaskModel
 from spiffworkflow_backend.models.task import TaskModel
 from spiffworkflow_backend.models.user import UserModel
+
+HIDE_NUMERIC_IDS_CONFIG_KEY = "SPIFFWORKFLOW_BACKEND_HIDE_NUMERIC_PROCESS_INSTANCE_IDS"
+# warn once per process instance per process, not on every request that shows it
+_ids_warned_missing_guid: set[int] = set()
 
 
 class ProcessInstanceNotFoundError(Exception):
@@ -52,9 +58,10 @@ class ProcessInstanceModel(SpiffworkflowBaseDBModel):
     __tablename__ = "process_instance"
     __allow_unmapped__ = True
     id: int = db.Column(db.Integer, primary_key=True)
-    # public, unguessable id (uuid4) for the API (tasks#4); the API that uses it lands separately.
-    # rows that predate the column, and rows written by older app versions, have NULL until a later
-    # backfill. TEXT on postgres on purpose: a length limit there costs the same and buys nothing.
+    # public, unguessable id (uuid4) for the API, used when
+    # SPIFFWORKFLOW_BACKEND_HIDE_NUMERIC_PROCESS_INSTANCE_IDS is on. rows that predate the column, and rows
+    # written by older app versions, have NULL until bin/backfill_process_instance_guids.py runs.
+    # TEXT on postgres on purpose: a length limit there costs the same and buys nothing.
     guid: str | None = db.Column(
         db.String(36).with_variant(db.Text(), "postgresql"),
         nullable=True,
@@ -151,10 +158,39 @@ class ProcessInstanceModel(SpiffworkflowBaseDBModel):
         )
         return future_tasks
 
+    @classmethod
+    def numeric_ids_hidden(cls) -> bool:
+        if not has_app_context():  # type: ignore[no-untyped-call]
+            return False
+        return bool(current_app.config.get(HIDE_NUMERIC_IDS_CONFIG_KEY))
+
+    @classmethod
+    def warn_missing_guid(cls, process_instance_id: int) -> None:
+        if process_instance_id in _ids_warned_missing_guid:
+            return
+        _ids_warned_missing_guid.add(process_instance_id)
+        current_app.logger.warning(
+            f"{HIDE_NUMERIC_IDS_CONFIG_KEY} is on but process instance {process_instance_id} has no guid,"
+            " so the API shows no id for it. Run bin/backfill_process_instance_guids.py."
+        )
+
+    @property
+    def external_id(self) -> int | str | None:
+        """The id the API shows: the guid when SPIFFWORKFLOW_BACKEND_HIDE_NUMERIC_PROCESS_INSTANCE_IDS is on.
+
+        None for a row with no guid yet: never fall back to the numeric id.
+        """
+        if not self.numeric_ids_hidden():
+            return self.id
+        if self.guid is None:
+            self.warn_missing_guid(self.id)
+        return self.guid
+
     def serialized(self) -> dict[str, Any]:
         """Return object data in serializeable format."""
         return {
-            "id": self.id,
+            # the guid instead when SPIFFWORKFLOW_BACKEND_HIDE_NUMERIC_PROCESS_INSTANCE_IDS is on
+            "id": self.external_id,
             "actions": self.actions,
             "bpmn_version_control_identifier": self.bpmn_version_control_identifier,
             "bpmn_version_control_type": self.bpmn_version_control_type,
@@ -238,7 +274,7 @@ class ProcessInstanceModel(SpiffworkflowBaseDBModel):
 
 @dataclass
 class ProcessInstanceApi:
-    id: int
+    id: int | str | None
     status: str
     process_model_identifier: str
     process_model_display_name: str

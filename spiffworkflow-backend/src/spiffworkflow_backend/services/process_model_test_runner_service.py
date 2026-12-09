@@ -27,6 +27,7 @@ from SpiffWorkflow.task import Task as SpiffTask  # type: ignore
 from SpiffWorkflow.util.deep_merge import DeepMerge  # type: ignore
 from SpiffWorkflow.util.task import TaskState  # type: ignore
 
+from spiffworkflow_backend.models.process_instance import ProcessInstanceModel
 from spiffworkflow_backend.models.script_attributes_context import ScriptAttributesContext
 from spiffworkflow_backend.scripts.script import Script
 from spiffworkflow_backend.services.custom_parser import MyCustomParser
@@ -39,6 +40,9 @@ DEFAULT_NSMAP = {
     "bpmndi": "http://www.omg.org/spec/BPMN/20100524/DI",
     "dc": "http://www.omg.org/spec/DD/20100524/DC",
 }
+
+# stands in for the process instance id in links when numeric ids are hidden
+MOCK_PROCESS_INSTANCE_GUID = "00000000-0000-4000-8000-000000000001"
 
 
 """
@@ -170,6 +174,7 @@ class ProcessModelTestRunnerScriptEngine(PythonScriptEngine):  # type: ignore
             environment_identifier="mocked-environment-identifier",
             process_instance_id=1,
             process_model_identifier="fake-test-process-model-identifier",
+            external_process_instance_id=MOCK_PROCESS_INSTANCE_GUID if ProcessInstanceModel.numeric_ids_hidden() else 1,
         )
         methods = Script.generate_augmented_list(script_attributes_context)
 

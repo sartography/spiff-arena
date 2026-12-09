@@ -26,6 +26,7 @@ from spiffworkflow_backend.connectors import http_connector
 from spiffworkflow_backend.helpers.public_api_urls import build_public_api_v1_url
 from spiffworkflow_backend.services.connector_proxy_service import connector_proxy_request_proxies
 from spiffworkflow_backend.services.file_system_service import FileSystemService
+from spiffworkflow_backend.services.process_instance_external_id_service import ProcessInstanceExternalIdService
 from spiffworkflow_backend.services.secret_service import SecretService
 from spiffworkflow_backend.services.user_service import UserService
 
@@ -369,7 +370,7 @@ class ServiceTaskDelegate:
                 params["spiff__task_data"] = task_data
                 params["spiff__callback_url"] = build_public_api_v1_url(
                     current_app.config["SPIFFWORKFLOW_BACKEND_URL"],
-                    f"tasks/{process_instance_id}/{spiff_task.id}/callback",
+                    f"tasks/{ProcessInstanceExternalIdService.external_id_for_url(process_instance_id)}/{spiff_task.id}/callback",
                 )
                 params = DefaultRegistry().convert(params)
                 request_headers = connector_proxy_api_key_headers()

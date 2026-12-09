@@ -14,6 +14,7 @@ from SpiffWorkflow.util.task import TaskState  # type: ignore
 from spiffworkflow_backend.exceptions.error import ProcessInstanceMigrationNotSafeError
 from spiffworkflow_backend.models.bpmn_process_definition import BpmnProcessDefinitionModel
 from spiffworkflow_backend.models.db import db
+from spiffworkflow_backend.models.process_instance import HIDE_NUMERIC_IDS_CONFIG_KEY
 from spiffworkflow_backend.models.process_instance import ProcessInstanceModel
 from spiffworkflow_backend.models.process_instance import ProcessInstanceStatus
 from spiffworkflow_backend.models.process_instance_event import ProcessInstanceEventModel
@@ -574,6 +575,13 @@ class TestProcessInstanceService(BaseTest):
 
         with pytest.raises(ProcessInstanceMigrationNotSafeError):
             ProcessInstanceService.check_process_instance_can_be_migrated(process_instance)
+
+        # the message reaches the client, so with numeric ids hidden it names the instance by its guid
+        with self.app_config_mock(app, HIDE_NUMERIC_IDS_CONFIG_KEY, True):
+            with pytest.raises(ProcessInstanceMigrationNotSafeError) as exception_info:
+                ProcessInstanceService.check_process_instance_can_be_migrated(process_instance)
+        assert f"process instance {process_instance.guid} " in str(exception_info.value)
+        assert f"process instance {process_instance.id} " not in str(exception_info.value)
 
     def test_it_can_migrate_a_process_instance_a_timer(
         self,

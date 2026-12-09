@@ -328,7 +328,7 @@
   "process_groups": "Skupiny procesů",
   "process_id": "ID instance procesu",
   "process_id_label": "ID instance procesu: {{id}}",
-  "process_id_must_be_a_number": "ID instance procesu musí být číslo",
+  "process_id_must_be_a_number": "ID instance procesu není platné",
   "process_id_tooltip": "Klikněte pro zobrazení detailů instance procesu",
   "process_instances": "Instance procesů",
   "process_label": "Proces",

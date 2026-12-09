@@ -286,7 +286,7 @@ function create_waiting_instance() {
   fi
 
   process_instance_id=$(jq -r '.process_instance.id // empty' <<<"$start_response")
-  if ! grep -qE '^[0-9]+$' <<<"$process_instance_id"; then
+  if ! grep -qE '^([0-9]+|[0-9a-f]{8}-([0-9a-f]{4}-){3}[0-9a-f]{12})$' <<<"$process_instance_id"; then
     echo >&2 "ERROR: Did not receive valid process instance id when message-starting ${label}. result was ${start_response}"
     exit 1
   fi

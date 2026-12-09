@@ -1,6 +1,10 @@
 import { Box, Tab, Tabs } from '@mui/material';
 import { useTranslation } from 'react-i18next';
-import { BasicTask, ProcessInstance } from '../../interfaces';
+import {
+  BasicTask,
+  ProcessInstance,
+  ProcessInstanceId,
+} from '../../interfaces';
 import TaskListTable from '../TaskListTable';
 import ProcessInstanceLogList from '../ProcessInstanceLogList';
 import MessageInstanceList from '../messages/MessageInstanceList';
@@ -30,7 +34,7 @@ function CompletedTasksSubTabs({
   selectedTaskTabSubTab,
   onSelectTaskSubTab,
 }: {
-  processInstanceId: number;
+  processInstanceId: ProcessInstanceId;
   selectedTaskTabSubTab: number;
   onSelectTaskSubTab: (newTabIndex: number) => void;
 }) {

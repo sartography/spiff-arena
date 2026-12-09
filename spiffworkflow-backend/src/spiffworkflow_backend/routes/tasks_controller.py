@@ -63,6 +63,8 @@ from spiffworkflow_backend.services.authorization_service import AuthorizationSe
 from spiffworkflow_backend.services.error_handling_service import ErrorHandlingService
 from spiffworkflow_backend.services.jinja_service import JinjaService
 from spiffworkflow_backend.services.process_instance_event_service import ProcessInstanceEventService
+from spiffworkflow_backend.services.process_instance_external_id_service import ProcessInstanceExternalIdService
+from spiffworkflow_backend.services.process_instance_external_id_service import external_process_instance_id
 from spiffworkflow_backend.services.process_instance_queue_service import ProcessInstanceIsAlreadyLockedError
 from spiffworkflow_backend.services.process_instance_queue_service import ProcessInstanceQueueService
 from spiffworkflow_backend.services.process_instance_report_service import ProcessInstanceReportService
@@ -156,6 +158,7 @@ def task_list_my_tasks(
         potential_owner_usernames,
     ).paginate(page=page, per_page=per_page, error_out=False)
 
+    ProcessInstanceExternalIdService.prefetch_external_ids(row.process_instance_id for row in human_tasks.items)
     response_json = {
         "results": human_tasks.items,
         "pagination": {
@@ -282,7 +285,7 @@ def task_data_update(
         if task_model is None:
             raise ApiError(
                 error_code="update_task_data_error",
-                message=f"Could not find Task: {task_guid} in Instance: {process_instance_id}.",
+                message=f"Could not find Task: {task_guid} in Instance: {process_instance.external_id}.",
             )
 
         if "new_task_data" in body:
@@ -309,7 +312,10 @@ def task_data_update(
     else:
         raise ApiError(
             error_code="update_task_data_error",
-            message=f"Could not update task data for Instance: {process_instance_id}, and Task: {task_guid}.",
+            message=(
+                "Could not update task data for Instance: "
+                f"{external_process_instance_id(process_instance_id)}, and Task: {task_guid}."
+            ),
         )
     return Response(
         json.dumps(process_instance.serialized()),
@@ -358,7 +364,7 @@ def manual_complete_task(
             error_code="complete_task",
             message=(
                 f"Process Instance must have status '{ProcessInstanceStatus.suspended.value}' to complete tasks like this."
-                f"Instance {process_instance_id} had '{process_instance.status}'."
+                f"Instance {process_instance.external_id} had '{process_instance.status}'."
             ),
         )
 
@@ -370,7 +376,7 @@ def manual_complete_task(
     else:
         raise ApiError(
             error_code="complete_task",
-            message=f"Could not complete Task {task_guid} in Instance {process_instance_id}",
+            message=f"Could not complete Task {task_guid} in Instance {external_process_instance_id(process_instance_id)}",
         )
     return Response(
         json.dumps(process_instance.serialized()),
@@ -516,7 +522,7 @@ def _complete_service_task_that_is_waiting_for_callback(
         "ok": True,
         "status": "completed",
         "process_model_identifier": callback_result.process_instance.process_model_identifier,
-        "process_instance_id": process_instance_id,
+        "process_instance_id": callback_result.process_instance.external_id,
     }
     if callback_result.callback_outcome is not None:
         response.update(callback_result.callback_outcome)
@@ -766,7 +772,7 @@ def _dequeued_interstitial_stream(
         api_error = ApiError(
             error_code="interstitial_error",
             message=(
-                f"Received error trying to run process instance: {process_instance_id}. "
+                f"Received error trying to run process instance: {external_process_instance_id(process_instance_id)}. "
                 f"Error was: {ex.__class__.__name__}: {str(ex)}"
             ),
             status_code=500,
@@ -786,7 +792,7 @@ def interstitial(process_instance_id: int, execute_tasks: bool = True) -> Respon
         api_error = ApiError(
             error_code="interstitial_error",
             message=(
-                f"Received error trying to run process instance: {process_instance_id}. "
+                f"Received error trying to run process instance: {external_process_instance_id(process_instance_id)}. "
                 f"Error was: {ex.__class__.__name__}: {str(ex)}"
             ),
             status_code=500,
@@ -816,11 +822,11 @@ def task_save_draft(
                     "ok": True,
                     "saved": False,
                     "message": (
-                        f"Process Instance ({process_instance.id}) has status "
+                        f"Process Instance ({process_instance.external_id}) has status "
                         f"{process_instance.status} which does not allow draft data to be saved."
                     ),
                     "process_model_identifier": process_instance.process_model_identifier,
-                    "process_instance_id": process_instance_id,
+                    "process_instance_id": process_instance.external_id,
                 }
             ),
             status=200,
@@ -872,7 +878,7 @@ def task_save_draft(
                 "ok": True,
                 "saved": True,
                 "process_model_identifier": process_instance.process_model_identifier,
-                "process_instance_id": process_instance_id,
+                "process_instance_id": process_instance.external_id,
             }
         ),
         status=200,
@@ -989,6 +995,7 @@ def _get_tasks(
         .paginate(page=page, per_page=per_page, error_out=False)
     )
 
+    ProcessInstanceExternalIdService.prefetch_external_ids(row.process_instance_id for row in human_tasks.items)
     response_json = {
         "results": human_tasks.items,
         "pagination": {

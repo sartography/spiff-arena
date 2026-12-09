@@ -1,6 +1,9 @@
 import { ReactElement } from 'react';
 import { z } from 'zod';
 
+// numeric id, or the guid when the backend hides numeric process instance ids
+export type ProcessInstanceId = number | string;
+
 export const TaskMetadataObjectSchema = z
   .object({
     name: z.string(),
@@ -90,7 +93,7 @@ export interface SignalButton {
 export interface BasicTask {
   id: number;
   guid: string;
-  process_instance_id: number;
+  process_instance_id: ProcessInstanceId;
   bpmn_identifier: string;
   bpmn_name?: string;
   bpmn_process_direct_parent_guid: string;
@@ -142,7 +145,7 @@ export interface ProcessInstanceTask {
   name: string; // bpmn_identifier
   process_identifier: string;
   process_initiator_username: string;
-  process_instance_id: number;
+  process_instance_id: ProcessInstanceId;
   process_instance_status: string;
   process_instance_summary: string;
   process_model_display_name: string;
@@ -210,7 +213,7 @@ export interface ProcessInstanceMetadata {
 }
 
 export interface ProcessInstance {
-  id: number;
+  id: ProcessInstanceId;
   actions?: ApiActions;
   bpmn_version_control_identifier: string;
   bpmn_version_control_type: string;
@@ -288,7 +291,7 @@ export interface MessageInstance {
   id: number;
   message_type: string;
   name: string;
-  process_instance_id: number;
+  process_instance_id: ProcessInstanceId;
   process_model_display_name: string;
   process_model_identifier: string;
   status: string;
@@ -459,7 +462,7 @@ export interface ProcessInstanceLogEntry {
   task_guid: string;
   timestamp: number;
   id: number;
-  process_instance_id: number;
+  process_instance_id: ProcessInstanceId;
 
   task_definition_name?: string;
   user_id?: number;
@@ -546,7 +549,7 @@ export interface AuthenticationOption {
 
 export interface TaskInstructionForEndUser {
   task_guid: string;
-  process_instance_id: number;
+  process_instance_id: ProcessInstanceId;
   instruction: string;
 }
 
@@ -591,7 +594,7 @@ export interface PublicTaskForm {
 export interface PublicTask {
   form: PublicTaskForm;
   task_guid: string;
-  process_instance_id: number;
+  process_instance_id: ProcessInstanceId;
   confirmation_message_markdown: string;
 }
 
@@ -610,7 +613,7 @@ export interface MigrationEvent {
 }
 export interface MigrationCheckResult {
   can_migrate: boolean;
-  process_instance_id: number;
+  process_instance_id: ProcessInstanceId;
   current_git_revision: string;
   current_bpmn_process_hash: string;
 }

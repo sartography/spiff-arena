@@ -38,7 +38,12 @@ import {
 } from '../../helpers';
 import HttpService from '../../services/HttpService';
 import { FormatProcessModelDisplayName } from '../MiniComponents';
-import { ProcessModel, MessageInstance, MessageModel } from '../../interfaces';
+import {
+  ProcessModel,
+  MessageInstance,
+  MessageModel,
+  ProcessInstanceId,
+} from '../../interfaces';
 import DateAndTimeService from '../../services/DateAndTimeService';
 import FormattedDateTime from '../FormattedDateTime';
 import SpiffTooltip from '../SpiffTooltip';
@@ -47,7 +52,7 @@ import ProcessModelSearch from '../ProcessModelSearch';
 import { MESSAGE_STATUSES, MESSAGE_TYPES } from '../../config';
 
 type OwnProps = {
-  processInstanceId?: number;
+  processInstanceId?: ProcessInstanceId;
 };
 
 const paginationQueryParamPrefix = 'message-list';

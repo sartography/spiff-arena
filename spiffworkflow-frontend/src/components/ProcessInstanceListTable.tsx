@@ -27,6 +27,7 @@ import {
 import {
   PaginationObject,
   ProcessInstance,
+  ProcessInstanceId,
   ProcessInstanceReport,
   ReportColumn,
   ReportFilter,
@@ -289,7 +290,7 @@ export default function ProcessInstanceListTable({
   };
   const formatProcessInstanceId = (
     _processInstance: ProcessInstance,
-    id: number,
+    id: ProcessInstanceId,
   ) => {
     return <span data-testid="paginated-entity-id">{id}</span>;
   };

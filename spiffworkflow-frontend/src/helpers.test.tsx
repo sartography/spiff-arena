@@ -1,6 +1,8 @@
 import {
   buildUniqueMilestoneNamesPath,
   isANumber,
+  isProcessInstanceId,
+  isTaskShowPath,
   mergeSelectedStringOption,
   slugifyString,
   underscorizeString,
@@ -181,4 +183,16 @@ test('it preserves the selected milestone in the available options', () => {
     milestoneA,
     milestoneB,
   ]);
+});
+
+test('it accepts numeric and guid process instance ids', () => {
+  const guid = '0f8fad5b-d9cb-469f-a165-70867728950e';
+  expect(isProcessInstanceId('42')).toEqual(true);
+  expect(isProcessInstanceId(guid)).toEqual(true);
+  expect(isProcessInstanceId(guid.toUpperCase())).toEqual(false);
+  expect(isProcessInstanceId('42abc')).toEqual(false);
+  expect(isProcessInstanceId('')).toEqual(false);
+  expect(isTaskShowPath(`/tasks/${guid}/x`)).toEqual(true);
+  expect(isTaskShowPath('/tasks/42/x')).toEqual(true);
+  expect(isTaskShowPath('/tasks/grouped/x')).toEqual(false);
 });

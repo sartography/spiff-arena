@@ -8,6 +8,7 @@ import {
   ProcessInstanceProgressResponse,
   ProcessInstanceTask,
   TaskInstructionForEndUser,
+  ProcessInstanceId,
 } from '../interfaces';
 import { HUMAN_TASK_TYPES, refreshAtInterval } from '../helpers';
 import HttpService from '../services/HttpService';
@@ -20,7 +21,7 @@ import {
 import { getAndRemoveLastProcessInstanceRunLocation } from '../services/LocalStorageService';
 
 type OwnProps = {
-  processInstanceId: number;
+  processInstanceId: ProcessInstanceId;
   processInstanceShowPageUrl: string | null;
   smallSpinner?: boolean;
 };

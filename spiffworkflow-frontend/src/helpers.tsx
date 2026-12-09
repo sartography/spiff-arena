@@ -339,6 +339,18 @@ export const getLastMilestoneFromProcessInstance = (
   return [valueToUse, truncatedValue];
 };
 
+// a process instance id in a url: a number, or a guid when the backend hides numeric ids
+const PROCESS_INSTANCE_ID_PATTERN =
+  '\\d+|[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}';
+
+export const isProcessInstanceId = (str: string) => {
+  return new RegExp(`^(?:${PROCESS_INSTANCE_ID_PATTERN})$`).test(str);
+};
+
+export const isTaskShowPath = (path: string) => {
+  return new RegExp(`^/tasks/(?:${PROCESS_INSTANCE_ID_PATTERN})/`).test(path);
+};
+
 export const parseTaskShowUrl = (url: string) => {
   const path = pathFromFullUrl(url);
 

@@ -35,6 +35,7 @@ from spiffworkflow_backend.models.user import SPIFF_GUEST_USER
 from spiffworkflow_backend.models.user import UserModel
 from spiffworkflow_backend.models.user_group_assignment import UserGroupAssignmentModel
 from spiffworkflow_backend.models.user_group_assignment_waiting import UserGroupAssignmentWaitingModel
+from spiffworkflow_backend.services.process_instance_external_id_service import external_process_instance_id
 from spiffworkflow_backend.services.user_service import UserService
 
 
@@ -448,23 +449,22 @@ class AuthorizationService:
         )
 
         human_task = human_task_query.filter_by(completed=False).first()
+        # messages reach the client, so they name the instance by its external id
+        external_id = external_process_instance_id(process_instance_id)
         if human_task is None:
             completed_human_task = human_task_query.filter_by(completed=True).first()
             if completed_human_task is not None:
                 message = (
-                    f"Human task with task guid '{task_guid}' for process instance "
-                    f"'{process_instance_id}' has already been completed"
+                    f"Human task with task guid '{task_guid}' for process instance '{external_id}' has already been completed"
                 )
                 raise HumanTaskAlreadyCompletedError(message)
             raise HumanTaskNotFoundError(
-                f"Could find a human task with task guid '{task_guid}' for process instance '{process_instance_id}'"
+                f"Could find a human task with task guid '{task_guid}' for process instance '{external_id}'"
             )
 
         if user not in human_task.potential_owners:
             raise UserDoesNotHaveAccessToTaskError(
-                f"User {user.username} does not have access to update"
-                f" task'{task_guid}' for process instance"
-                f" '{process_instance_id}'"
+                f"User {user.username} does not have access to update task'{task_guid}' for process instance '{external_id}'"
             )
         return True
 

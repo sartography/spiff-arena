@@ -9,7 +9,7 @@ export interface ProcessReference {
 export interface BasicTask {
   id: number;
   guid?: string;
-  process_instance_id?: number;
+  process_instance_id?: number | string;
   bpmn_identifier: string;
   bpmn_name?: string;
   bpmn_process_direct_parent_guid?: string;

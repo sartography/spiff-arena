@@ -2,7 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import HttpService from '../services/HttpService';
 import { Onboarding } from '../interfaces';
-import { objectIsEmpty } from '../helpers';
+import { isTaskShowPath, objectIsEmpty } from '../helpers';
 import MarkdownRenderer from '../components/MarkdownRenderer';
 
 export default function OnboardingView() {
@@ -11,7 +11,7 @@ export default function OnboardingView() {
   const navigate = useNavigate();
 
   useEffect(() => {
-    if (location.pathname.match(/^\/tasks\/\d+\//)) {
+    if (isTaskShowPath(location.pathname)) {
       return;
     }
     HttpService.makeCallToBackend({
@@ -21,7 +21,7 @@ export default function OnboardingView() {
   }, [setOnboarding, location.pathname]);
 
   const onboardingElement = () => {
-    if (location.pathname.match(/^\/tasks\/\d+\//)) {
+    if (isTaskShowPath(location.pathname)) {
       return null;
     }
 

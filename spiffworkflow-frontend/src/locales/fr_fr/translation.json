@@ -328,7 +328,7 @@
   "process_groups": "Groupes de processus",
   "process_id": "ID de l'instance de processus",
   "process_id_label": "ID de l'instance de processus : {{id}}",
-  "process_id_must_be_a_number": "L'ID de l'instance de processus doit être un nombre",
+  "process_id_must_be_a_number": "L'ID de l'instance de processus n'est pas valide",
   "process_id_tooltip": "Cliquer pour voir les détails de l'instance de processus",
   "process_instances": "Instances de processus",
   "process_label": "Processus",

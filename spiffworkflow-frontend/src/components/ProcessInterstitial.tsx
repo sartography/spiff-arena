@@ -7,13 +7,17 @@ import { BACKEND_BASE_URL } from '../config';
 import { getBasicHeaders } from '../services/HttpService';
 
 import InstructionsForEndUser from './InstructionsForEndUser';
-import { ProcessInstance, ProcessInstanceTask } from '../interfaces';
+import {
+  ProcessInstance,
+  ProcessInstanceTask,
+  ProcessInstanceId,
+} from '../interfaces';
 import useAPIError from '../hooks/UseApiError';
 import { HUMAN_TASK_TYPES } from '../helpers';
 import { getAndRemoveLastProcessInstanceRunLocation } from '../services/LocalStorageService';
 
 type OwnProps = {
-  processInstanceId: number;
+  processInstanceId: ProcessInstanceId;
   processInstanceShowPageUrl: string;
   allowRedirect: boolean;
   smallSpinner?: boolean;

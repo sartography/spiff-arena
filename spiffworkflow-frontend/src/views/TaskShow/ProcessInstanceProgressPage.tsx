@@ -43,7 +43,7 @@ export default function ProcessInstanceProgressPage({ variant }: OwnProps) {
       />
       {permissionsLoaded ? (
         <ProcessInstanceProgress
-          processInstanceId={Number(params.process_instance_id)}
+          processInstanceId={params.process_instance_id || ''}
           processInstanceShowPageUrl={processInstanceShowPageUrl}
         />
       ) : null}

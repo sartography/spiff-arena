@@ -44,7 +44,7 @@ export default function ProcessInterstitialPage({ variant }: OwnProps) {
       />
       {permissionsLoaded ? (
         <ProcessInterstitial
-          processInstanceId={Number(params.process_instance_id)}
+          processInstanceId={params.process_instance_id || ''}
           processInstanceShowPageUrl={processInstanceShowPageUrl ?? '/'}
           allowRedirect
         />

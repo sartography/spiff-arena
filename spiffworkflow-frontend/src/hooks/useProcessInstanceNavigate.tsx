@@ -1,10 +1,10 @@
 import { useNavigate } from 'react-router-dom';
 import { modifyProcessIdentifierForPathParam } from '../helpers';
-import { ProcessInstance } from '../interfaces';
+import { ProcessInstance, ProcessInstanceId } from '../interfaces';
 import HttpService from '../services/HttpService';
 
 type OwnProps = {
-  processInstanceId: number;
+  processInstanceId: ProcessInstanceId;
   suffix?: string;
 };
 export default function useProcessInstanceNavigate() {

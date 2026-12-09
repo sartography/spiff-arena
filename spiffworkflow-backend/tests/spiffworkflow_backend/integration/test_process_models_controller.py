@@ -1,4 +1,5 @@
 import json
+import os
 from hashlib import sha256
 from unittest.mock import MagicMock
 from unittest.mock import patch
@@ -13,6 +14,7 @@ from spiffworkflow_backend.models.process_instance import ProcessInstanceModel
 from spiffworkflow_backend.models.process_instance import ProcessInstanceStatus
 from spiffworkflow_backend.models.user import UserModel
 from spiffworkflow_backend.services.data_setup_service import DataSetupService
+from spiffworkflow_backend.services.file_system_service import FileSystemService
 from spiffworkflow_backend.services.process_instance_runtime import ProcessInstanceRuntime
 from spiffworkflow_backend.services.process_model_service import ProcessModelService
 from spiffworkflow_backend.services.spec_file_service import SpecFileService
@@ -262,6 +264,28 @@ class TestProcessModelsController(BaseTest):
             client, with_super_admin_user, "bad-model-does-not-exist", expected_response=400
         )
         assert json["error_code"] == "process_model_cannot_be_found"
+
+    def test_process_model_test_generate_needs_an_instance_of_that_model(
+        self,
+        app: Flask,
+        client: TestClient,
+        with_db_and_bpmn_file_cleanup: None,
+        with_super_admin_user: UserModel,
+    ) -> None:
+        # permissions are granted on the model in the url, so it must not read an instance of another model
+        other_process_model = load_test_spec("test_group/other_model", process_model_source_directory="random_fact")
+        other_process_instance = self.create_process_instance_from_process_model(other_process_model, user=with_super_admin_user)
+        process_model = load_test_spec("test_group/simple_script", process_model_source_directory="simple_script")
+        files_before = sorted(os.listdir(FileSystemService.process_model_full_path(process_model)))
+
+        response = client.post(
+            f"/v1.0/process-model-tests/create/{process_model.modified_process_model_identifier()}",
+            headers=self.logged_in_headers(with_super_admin_user, additional_headers={"Content-Type": "application/json"}),
+            json={"process_instance_id": other_process_instance.id},
+        )
+        assert response.status_code == 404
+        assert response.json()["error_code"] == "process_instance_cannot_be_found"
+        assert sorted(os.listdir(FileSystemService.process_model_full_path(process_model))) == files_before
 
     def test_process_model_test_generate(
         self,

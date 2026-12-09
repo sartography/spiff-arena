@@ -328,7 +328,7 @@
   "process_groups": "Prosessiryhmät",
   "process_id": "Prosessi-instanssin ID",
   "process_id_label": "Prosessi-instanssin ID: {{id}}",
-  "process_id_must_be_a_number": "Prosessiesiintymän ID:n on oltava numero",
+  "process_id_must_be_a_number": "Prosessiesiintymän ID ei ole kelvollinen",
   "process_id_tooltip": "Napsauta nähdäksesi prosessi-instanssin tiedot",
   "process_instances": "Prosessi-instanssit",
   "process_label": "Prosessi",

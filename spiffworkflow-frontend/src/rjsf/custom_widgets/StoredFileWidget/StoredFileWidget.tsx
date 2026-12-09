@@ -2,10 +2,11 @@ import { getDefaultRegistry } from '@rjsf/core';
 import { getTemplate, WidgetProps } from '@rjsf/utils';
 import { BACKEND_BASE_URL } from '../../../config';
 import { modifyProcessIdentifierForPathParam } from '../../../helpers';
+import { ProcessInstanceId } from '../../../interfaces';
 
 export type FileDownloadContext = {
   process_model_identifier: string;
-  process_instance_id: number;
+  process_instance_id: ProcessInstanceId;
 };
 
 const DefaultFileWidget = getDefaultRegistry().widgets.FileWidget;

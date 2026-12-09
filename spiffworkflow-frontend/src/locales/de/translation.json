@@ -328,7 +328,7 @@
   "process_groups": "Prozessgruppen",
   "process_id": "Prozessinstanz-ID",
   "process_id_label": "Prozessinstanz-ID: {{id}}",
-  "process_id_must_be_a_number": "Die Prozessinstanz-ID muss eine Zahl sein",
+  "process_id_must_be_a_number": "Die Prozessinstanz-ID ist ungültig",
   "process_id_tooltip": "Klicken, um Details der Prozessinstanz anzuzeigen",
   "process_instances": "Prozessinstanzen",
   "process_label": "Prozess",
