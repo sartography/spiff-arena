@@ -5,6 +5,7 @@ from flask import current_app
 from spiffworkflow_backend.models.human_task import HumanTaskModel
 from spiffworkflow_backend.models.script_attributes_context import ScriptAttributesContext
 from spiffworkflow_backend.scripts.script import Script
+from spiffworkflow_backend.services.process_instance_public_id_service import ProcessInstancePublicIdService
 
 
 class GetUrlForTask(Script):
@@ -31,4 +32,5 @@ class GetUrlForTask(Script):
         public = args[1] if len(args) > 1 else kwargs.get("public", False)
         public_segment = "/public" if public is True else ""
         frontend_url = current_app.config["SPIFFWORKFLOW_BACKEND_FRONTEND_URL"].rstrip("/")
-        return f"{frontend_url}{public_segment}/tasks/{human_task.process_instance_id}/{human_task.task_guid}"
+        public_process_instance_id = ProcessInstancePublicIdService.public_id_for_url(human_task.process_instance_id)
+        return f"{frontend_url}{public_segment}/tasks/{public_process_instance_id}/{human_task.task_guid}"

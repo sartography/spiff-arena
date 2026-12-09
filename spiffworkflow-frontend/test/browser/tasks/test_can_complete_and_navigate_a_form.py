@@ -76,7 +76,7 @@ def test_can_complete_and_navigate_a_form(page: Page):
     )
     # Extract process_instance_id from the URL
     current_url = page.url
-    match = re.search(r"/tasks/(\d+)/", current_url)
+    match = re.search(r"/tasks/([0-9a-f-]+)/", current_url)
     process_instance_id = None
     if match:
         process_instance_id = match.group(1)

@@ -9,3 +9,5 @@ class ScriptAttributesContext:
     environment_identifier: str
     process_instance_id: int | None
     process_model_identifier: str | None
+    # set when there is no real process instance (model tests), so links do not look one up
+    public_process_instance_id: int | str | None = None

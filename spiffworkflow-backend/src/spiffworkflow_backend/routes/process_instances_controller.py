@@ -56,6 +56,7 @@ from spiffworkflow_backend.services.process_instance_event_service import Proces
 from spiffworkflow_backend.services.model_sources import ModelSources
 from spiffworkflow_backend.services.task_service import TaskService
 from spiffworkflow_backend.utils.api_logging import log_api_interaction
+from spiffworkflow_backend.services.process_instance_public_id_service import public_process_instance_id
 
 
 def process_instance_create(
@@ -343,7 +344,7 @@ def process_instance_delete(process_instance_id: int, modified_process_model_ide
 
     if not process_instance.has_terminal_status():
         raise ProcessInstanceCannotBeDeletedError(
-            f"Process instance ({process_instance.id}) cannot be deleted since it does"
+            f"Process instance ({process_instance.public_id}) cannot be deleted since it does"
             f" not have a terminal status. Current status is {process_instance.status}."
         )
 
@@ -473,7 +474,9 @@ def _process_instance_task_list(
     if bpmn_process is None:
         raise ApiError(
             error_code="bpmn_process_not_found",
-            message=(f"Cannot find a bpmn process with guid '{bpmn_process_guid}' for process instance '{process_instance.id}'"),
+            message=(
+                f"Cannot find a bpmn process with guid '{bpmn_process_guid}' for process instance '{process_instance.public_id}'"
+            ),
             status_code=400,
         )
 
@@ -492,7 +495,7 @@ def _process_instance_task_list(
         if to_task_model is None:
             raise ApiError(
                 error_code="task_not_found",
-                message=f"Cannot find a task with guid '{to_task_guid}' for process instance '{process_instance.id}'",
+                message=f"Cannot find a task with guid '{to_task_guid}' for process instance '{process_instance.public_id}'",
                 status_code=400,
             )
 
@@ -501,7 +504,7 @@ def _process_instance_task_list(
             raise ApiError(
                 error_code="task_cannot_be_viewed_at",
                 message=(
-                    f"Desired task with guid '{to_task_guid}' for process instance '{process_instance.id}' was never"
+                    f"Desired task with guid '{to_task_guid}' for process instance '{process_instance.public_id}' was never"
                     " completed and therefore cannot be viewed at."
                 ),
                 status_code=400,
@@ -638,7 +641,7 @@ def process_instance_check_can_migrate(
     process_instance = _find_process_instance_by_id_or_raise(process_instance_id)
     return_dict: dict = {
         "can_migrate": True,
-        "process_instance_id": process_instance.id,
+        "process_instance_id": process_instance.public_id,
         "current_git_revision": process_instance.bpmn_version_control_identifier,
         "current_bpmn_process_hash": process_instance.bpmn_process.bpmn_process_definition.full_process_model_hash,
     }
@@ -677,7 +680,8 @@ def process_instance_find_by_id(
     modified_process_model_identifier = ProcessModelInfo.modify_process_identifier_for_path_param(
         process_instance.process_model_identifier
     )
-    process_instance_uri = f"/process-instances/{modified_process_model_identifier}/{process_instance.id}"
+    # same form as the request paths the permission rules are checked against
+    process_instance_uri = f"/process-instances/{modified_process_model_identifier}/{process_instance.public_id}"
     has_permission = AuthorizationService.user_has_permission(
         user=g.user,
         permission="read",
@@ -717,7 +721,7 @@ def send_bpmn_event(
     else:
         raise ApiError(
             error_code="send_bpmn_event_error",
-            message=f"Could not send event to Instance: {process_instance_id}",
+            message=f"Could not send event to Instance: {public_process_instance_id(process_instance_id)}",
         )
 
 
@@ -777,7 +781,7 @@ def _send_bpmn_event(process_instance: ProcessInstanceModel, body: dict) -> Resp
         kind = "signal" if is_signal else "event"
         raise ApiError(
             error_code="signal_not_accepted" if is_signal else "bpmn_event_not_accepted",
-            message=f"Process instance {process_instance.id} is not waiting for {kind} '{event_name}'.",
+            message=f"Process instance {process_instance.public_id} is not waiting for {kind} '{event_name}'.",
             status_code=400,
         )
 
@@ -811,7 +815,7 @@ def _process_instance_run(
     if process_instance.status != "not_started" and not force_run:
         raise ApiError(
             error_code="process_instance_not_runnable",
-            message=f"Process Instance ({process_instance.id}) is currently running or has already run.",
+            message=f"Process Instance ({process_instance.public_id}) is currently running or has already run.",
             status_code=400,
         )
 

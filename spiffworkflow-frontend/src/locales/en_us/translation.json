@@ -355,7 +355,7 @@
   "process_groups": "Process Groups",
   "process_id": "Process Instance ID",
   "process_id_label": "Process Instance ID: {{id}}",
-  "process_id_must_be_a_number": "Process Instance ID must be a number",
+  "process_id_must_be_a_number": "Process Instance ID is not valid",
   "process_id_tooltip": "Click to view process instance details",
   "process_instances": "Process Instances",
   "process_label": "Process",

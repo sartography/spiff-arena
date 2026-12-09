@@ -8,7 +8,7 @@ export default function ProcessInstanceShortLink() {
 
   useEffect(() => {
     navigateToInstance({
-      processInstanceId: parseInt(params.process_instance_id || '0', 10),
+      processInstanceId: params.process_instance_id || '',
     });
   }, [params.process_instance_id, navigateToInstance]);
 

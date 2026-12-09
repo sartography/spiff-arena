@@ -88,6 +88,10 @@ config_from_env("SPIFFWORKFLOW_BACKEND_AUTO_SAVE_MAX_TASKS", default=50)
 config_from_env("SPIFFWORKFLOW_BACKEND_AUTO_SAVE_MAX_SECONDS", default=10)
 config_from_env("SPIFFWORKFLOW_BACKEND_PROCESS_INSTANCE_METADATA_BACKFILL_ENABLED", default=False)
 
+# opt-in: the API identifies process instances by process_instance.guid instead of the numeric id.
+# numeric ids in paths are then rejected. backfill NULL guids first: bin/backfill_process_instance_guids.py
+config_from_env("SPIFFWORKFLOW_BACKEND_HIDE_NUMERIC_PROCESS_INSTANCE_IDS", default=False)
+
 # give a little overlap to ensure we do not miss items although the query will handle it either way
 config_from_env("SPIFFWORKFLOW_BACKEND_BACKGROUND_SCHEDULER_FUTURE_TASK_LOOKAHEAD_IN_SECONDS", default=301)
 config_from_env("SPIFFWORKFLOW_BACKEND_BACKGROUND_SCHEDULER_FUTURE_TASK_EXECUTION_INTERVAL_IN_SECONDS", default=300)

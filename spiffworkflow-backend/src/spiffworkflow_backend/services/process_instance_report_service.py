@@ -286,8 +286,14 @@ class ProcessInstanceReportService:
 
     @classmethod
     def add_human_task_fields(
-        cls, process_instance_dicts: list[dict], restrict_human_tasks_to_user: UserModel | None = None
+        cls,
+        process_instance_dicts: list[dict],
+        process_instance_ids: list[int] | None = None,
+        restrict_human_tasks_to_user: UserModel | None = None,
     ) -> list[dict]:
+        """process_instance_ids holds the numeric id of each dict, in order. Pass it when dict["id"] may be the guid."""
+        if process_instance_ids is None:
+            process_instance_ids = [d["id"] for d in process_instance_dicts]
         fields_to_return = [
             "task_id",
             "task_title",
@@ -295,13 +301,13 @@ class ProcessInstanceReportService:
             "potential_owner_usernames",
             "assigned_user_group_identifier",
         ]
-        for process_instance_dict in process_instance_dicts:
+        for process_instance_dict, process_instance_id in zip(process_instance_dicts, process_instance_ids, strict=True):
             assigned_user = aliased(UserModel)
             lane_group = aliased(GroupModel)
             human_task_group_model = aliased(HumanTaskGroupModel)
             human_task_group = aliased(GroupModel)
             human_task_query = (
-                HumanTaskModel.query.filter_by(process_instance_id=process_instance_dict["id"], completed=False)
+                HumanTaskModel.query.filter_by(process_instance_id=process_instance_id, completed=False)
                 .group_by(HumanTaskModel.id)
                 .outerjoin(
                     HumanTaskUserModel,
@@ -840,7 +846,11 @@ class ProcessInstanceReportService:
 
         for value in cls.check_filter_value(filters, "with_oldest_open_task"):
             if value is True:
-                results = cls.add_human_task_fields(results, restrict_human_tasks_to_user=restrict_human_tasks_to_user)
+                results = cls.add_human_task_fields(
+                    results,
+                    [row[0].id for row in process_instances.items],
+                    restrict_human_tasks_to_user=restrict_human_tasks_to_user,
+                )
 
         report_metadata["filter_by"] = filters
         response_json = {

@@ -11,6 +11,8 @@ from sqlalchemy import desc
 from sqlalchemy.orm import relationship
 from sqlalchemy.orm import validates
 
+from spiffworkflow_backend.helpers.public_process_instance_id import numeric_process_instance_ids_hidden
+from spiffworkflow_backend.helpers.public_process_instance_id import warn_missing_guid
 from spiffworkflow_backend.helpers.spiff_enum import SpiffEnum
 from spiffworkflow_backend.models.bpmn_process import BpmnProcessModel
 from spiffworkflow_backend.models.bpmn_process_definition import BpmnProcessDefinitionModel
@@ -52,9 +54,10 @@ class ProcessInstanceModel(SpiffworkflowBaseDBModel):
     __tablename__ = "process_instance"
     __allow_unmapped__ = True
     id: int = db.Column(db.Integer, primary_key=True)
-    # public, unguessable id (uuid4) for the API (tasks#4); the API that uses it lands separately.
-    # rows that predate the column, and rows written by older app versions, have NULL until a later
-    # backfill. TEXT on postgres on purpose: a length limit there costs the same and buys nothing.
+    # public, unguessable id (uuid4) for the API, used when
+    # SPIFFWORKFLOW_BACKEND_HIDE_NUMERIC_PROCESS_INSTANCE_IDS is on. rows that predate the column, and rows
+    # written by older app versions, have NULL until bin/backfill_process_instance_guids.py runs.
+    # TEXT on postgres on purpose: a length limit there costs the same and buys nothing.
     guid: str | None = db.Column(
         db.String(36).with_variant(db.Text(), "postgresql"),
         nullable=True,
@@ -151,10 +154,23 @@ class ProcessInstanceModel(SpiffworkflowBaseDBModel):
         )
         return future_tasks
 
+    @property
+    def public_id(self) -> int | str | None:
+        """The id the API shows: the guid when SPIFFWORKFLOW_BACKEND_HIDE_NUMERIC_PROCESS_INSTANCE_IDS is on.
+
+        None for a row with no guid yet: never fall back to the numeric id.
+        """
+        if not numeric_process_instance_ids_hidden():
+            return self.id
+        if self.guid is None:
+            warn_missing_guid(self.id)
+        return self.guid
+
     def serialized(self) -> dict[str, Any]:
         """Return object data in serializeable format."""
         return {
-            "id": self.id,
+            # the guid instead when SPIFFWORKFLOW_BACKEND_HIDE_NUMERIC_PROCESS_INSTANCE_IDS is on
+            "id": self.public_id,
             "actions": self.actions,
             "bpmn_version_control_identifier": self.bpmn_version_control_identifier,
             "bpmn_version_control_type": self.bpmn_version_control_type,
@@ -238,7 +254,7 @@ class ProcessInstanceModel(SpiffworkflowBaseDBModel):
 
 @dataclass
 class ProcessInstanceApi:
-    id: int
+    id: int | str | None
     status: str
     process_model_identifier: str
     process_model_display_name: str

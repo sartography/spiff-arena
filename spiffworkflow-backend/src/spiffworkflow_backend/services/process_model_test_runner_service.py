@@ -170,6 +170,7 @@ class ProcessModelTestRunnerScriptEngine(PythonScriptEngine):  # type: ignore
             environment_identifier="mocked-environment-identifier",
             process_instance_id=1,
             process_model_identifier="fake-test-process-model-identifier",
+            public_process_instance_id=1,
         )
         methods = Script.generate_augmented_list(script_attributes_context)
 

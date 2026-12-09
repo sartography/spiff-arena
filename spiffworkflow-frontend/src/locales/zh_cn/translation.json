@@ -328,7 +328,7 @@
   "process_groups": "流程组",
   "process_id": "流程实例 ID",
   "process_id_label": "流程实例 ID：{{id}}",
-  "process_id_must_be_a_number": "流程实例 ID 必须是数字",
+  "process_id_must_be_a_number": "流程实例 ID 无效",
   "process_id_tooltip": "单击以查看流程实例详情",
   "process_instances": "流程实例",
   "process_label": "流程",

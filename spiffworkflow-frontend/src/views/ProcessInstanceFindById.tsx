@@ -2,7 +2,10 @@ import { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { Button, TextField, Box } from '@mui/material';
 import { useTranslation } from 'react-i18next';
-import { isANumber, modifyProcessIdentifierForPathParam } from '../helpers';
+import {
+  isProcessInstanceId,
+  modifyProcessIdentifierForPathParam,
+} from '../helpers';
 import HttpService from '../services/HttpService';
 import ProcessInstanceListTabs from '../components/ProcessInstanceListTabs';
 import { ProcessInstance } from '../interfaces';
@@ -37,14 +40,14 @@ export default function ProcessInstanceFindById() {
 
     if (processInstanceId && processInstanceIdValid) {
       HttpService.makeCallToBackend({
-        path: `/process-instances/find-by-id/${processInstanceId}`,
+        path: `/process-instances/find-by-id/${processInstanceId.trim()}`,
         successCallback: handleProcessInstanceNavigation,
       });
     }
   };
 
   const handleProcessInstanceIdChange = (event: any) => {
-    if (isANumber(event.target.value)) {
+    if (isProcessInstanceId(event.target.value.trim())) {
       setProcessInstanceIdValid(true);
     } else {
       setProcessInstanceIdValid(false);

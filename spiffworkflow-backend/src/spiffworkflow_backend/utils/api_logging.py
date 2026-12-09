@@ -16,6 +16,7 @@ from flask import request
 
 from spiffworkflow_backend.models.api_log_model import APILogModel
 from spiffworkflow_backend.models.db import db
+from spiffworkflow_backend.services.process_instance_public_id_service import ProcessInstancePublicIdService
 
 logger = logging.getLogger(__name__)
 
@@ -98,6 +99,14 @@ def _extract_request_context() -> dict[str, Any]:
     return {"endpoint": endpoint, "method": method, "request_body": request_body, "query_params": query_params}
 
 
+def _numeric_process_instance_id(value: Any) -> int | None:
+    # never let logging fail the request it logs
+    try:
+        return ProcessInstancePublicIdService.internal_id(value)
+    except Exception:
+        return None
+
+
 def _create_log_entry_final(
     start_time: float,
     response: Any = None,
@@ -143,6 +152,10 @@ def _create_log_entry_final(
 
     if not process_instance_id and kwargs and "process_instance_id" in kwargs:
         process_instance_id = kwargs["process_instance_id"]
+
+    # the column is numeric. a response can carry the guid instead (SPIFFWORKFLOW_BACKEND_HIDE_NUMERIC_PROCESS_INSTANCE_IDS)
+    if process_instance_id is not None and not isinstance(process_instance_id, int):
+        process_instance_id = _numeric_process_instance_id(process_instance_id)
 
     duration_ms = int((time.time() - start_time) * 1000)
 

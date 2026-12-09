@@ -21,7 +21,7 @@ type GroupedItems = {
 
 function Homepage({ viewMode, setViewMode, isMobile }: HomepageProps) {
   const [lastProcessInstanceId, setLastProcessInstanceId] = useState<
-    number | null
+    string | null
   >(null);
   const navigate = useNavigate();
   const [tasks, setTasks] = useState<ProcessInstanceTask[] | null>(null);
@@ -56,7 +56,7 @@ function Homepage({ viewMode, setViewMode, isMobile }: HomepageProps) {
       'lastProcessInstanceId',
     );
     if (storedProcessInstanceId) {
-      setLastProcessInstanceId(Number(storedProcessInstanceId));
+      setLastProcessInstanceId(storedProcessInstanceId);
       localStorage.removeItem('lastProcessInstanceId');
     }
   }, []);

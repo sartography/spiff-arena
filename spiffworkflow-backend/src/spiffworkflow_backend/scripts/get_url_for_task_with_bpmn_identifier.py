@@ -4,6 +4,7 @@ from flask import current_app
 
 from spiffworkflow_backend.models.script_attributes_context import ScriptAttributesContext
 from spiffworkflow_backend.scripts.script import Script
+from spiffworkflow_backend.services.process_instance_public_id_service import ProcessInstancePublicIdService
 from spiffworkflow_backend.services.process_instance_runtime import ProcessInstanceRuntime
 
 
@@ -49,5 +50,10 @@ class GetUrlForTaskWithBpmnIdentifier(Script):
 
         guid = str(desired_spiff_task.id)
         fe_url = current_app.config["SPIFFWORKFLOW_BACKEND_FRONTEND_URL"]
-        url = f"{fe_url}{public_segment}/tasks/{script_attributes_context.process_instance_id}/{guid}"
+        process_instance_id = script_attributes_context.process_instance_id
+        public_process_instance_id = (
+            script_attributes_context.public_process_instance_id
+            or ProcessInstancePublicIdService.public_id_for_url(process_instance_id)
+        )
+        url = f"{fe_url}{public_segment}/tasks/{public_process_instance_id}/{guid}"
         return url

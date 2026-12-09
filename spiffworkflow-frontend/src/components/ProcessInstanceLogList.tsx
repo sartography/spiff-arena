@@ -31,6 +31,7 @@ import {
   PermissionsToCheck,
   ProcessInstanceEventErrorDetail,
   ProcessInstanceLogEntry,
+  ProcessInstanceId,
 } from '../interfaces';
 import Filters from './Filters';
 import { usePermissionFetcher } from '../hooks/PermissionService';
@@ -45,7 +46,7 @@ type OwnProps = {
   variant: string; // 'all' or 'for-me'
   isEventsView: boolean;
   modifiedProcessModelId: string;
-  processInstanceId: number;
+  processInstanceId: ProcessInstanceId;
 };
 
 const style = {
