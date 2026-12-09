@@ -136,14 +136,25 @@ class TestExactNameLookups(BaseTest):
         process_instance_count = ProcessInstanceModel.query.count()
 
         headers = self.logged_in_headers(with_super_admin_user)
-        for name in ["MESSAGE_ONE", "Message_One", "message_öne", "message_one "]:
+        for index, name in enumerate(["MESSAGE_ONE", "Message_One", "message_öne", "message_one "]):
             response = client.post(f"/v1.0/messages/{name}", headers=headers, json={})
             assert response.status_code != 200, name
             assert ProcessInstanceModel.query.count() == process_instance_count, name
             db.session.refresh(waiting_receive)
             assert waiting_receive.status == "ready", name
 
-            # the send stays ready for a later sweep, which must not match it loosely either
+            # a buffered send stays ready for the background sweep, which must not match it loosely either
+            message_instance_uuid = f"11111111-1111-4111-8111-{index:012d}"
+            response = client.post(
+                f"/v1.0/messages/{name}?time_to_live_in_seconds=60&message_instance_uuid={message_instance_uuid}",
+                headers=headers,
+                json={},
+            )
+            assert response.status_code == 202, name
+            buffered_send = MessageInstanceModel.query.filter_by(id=response.json()["message_instance"]["id"]).first()
+            assert buffered_send is not None
+            assert buffered_send.status == "ready", name
+
             MessageService.correlate_all_message_instances()
             assert ProcessInstanceModel.query.count() == process_instance_count, name
             db.session.refresh(waiting_receive)

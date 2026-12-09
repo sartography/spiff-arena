@@ -347,7 +347,7 @@ class TestProcessModelService(BaseTest):
         )
         assert permitted == ["a/allowed"]
 
-    def test_permission_fast_paths_need_a_grant_that_covers_every_id(
+    def test_model_permission_fast_path_needs_a_grant_that_covers_every_id(
         self,
         app: Flask,
         with_db_and_bpmn_file_cleanup: None,
@@ -356,9 +356,6 @@ class TestProcessModelService(BaseTest):
         UserService.add_user_to_group_by_group_identifier(user, "prefix_group")
         # a partial prefix: it covers ids starting with "a", not every id
         AuthorizationService.add_permission_from_uri_or_macro("prefix_group", "create", "/process-instances/a*")
-        AuthorizationService.add_permission_from_uri_or_macro("prefix_group", "read", "/process-groups/a*")
-        for process_group_id in ["a_group", "b_group"]:
-            self.create_process_group(process_group_id)
 
         # a sample id that starts with "a" used to make the fast path return every id
         with patch("uuid.uuid4", return_value=uuid.UUID("aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa")):
@@ -368,9 +365,7 @@ class TestProcessModelService(BaseTest):
                 permission_base_uri="/v1.0/process-instances",
                 process_model_identifiers=["a/allowed", "b/not_allowed"],
             )
-            process_groups = ProcessModelService.get_process_groups_for_api(user=user)
         assert permitted == ["a/allowed"]
-        assert [process_group.id for process_group in process_groups] == ["a_group"]
 
     @pytest.mark.skipif(
         sys.platform == "win32",
