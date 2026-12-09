@@ -440,6 +440,15 @@ def process_model_test_generate(modified_process_model_identifier: str, body: di
 
     test_case_identifier = body.get("test_case_identifier", f"test_case_for_process_instance_{process_instance_id}")
     process_instance = _find_process_instance_by_id_or_raise(ProcessInstanceExternalIdService.internal_id(process_instance_id))
+    process_model_identifier = modified_process_model_identifier.replace(":", "/")
+    # permissions are granted on the model in the url, but the instance comes from the body
+    if process_instance.process_model_identifier != process_model_identifier:
+        raise ApiError(
+            error_code="process_instance_cannot_be_found",
+            message=f"Process instance cannot be found: {process_instance_id}",
+            status_code=404,
+        )
+
     runtime = ProcessInstanceRuntime(
         process_instance, include_task_data_for_completed_tasks=True, include_completed_subprocesses=True
     )
@@ -448,7 +457,6 @@ def process_model_test_generate(modified_process_model_identifier: str, body: di
         process_instance_dict, test_case_identifier=str(test_case_identifier)
     )
 
-    process_model_identifier = modified_process_model_identifier.replace(":", "/")
     process_model = _get_process_model(process_model_identifier)
 
     if process_model.primary_file_name is None:

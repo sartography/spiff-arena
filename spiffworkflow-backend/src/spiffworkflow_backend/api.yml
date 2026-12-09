@@ -4026,8 +4026,9 @@ components:
         is on. null for an instance that has no guid yet.
       oneOf:
         - type: integer
+        # nullable on one branch only, so null matches exactly one
         - type: string
-      nullable: true
+          nullable: true
       example: 2
     BpmnEvent:
       type: object
