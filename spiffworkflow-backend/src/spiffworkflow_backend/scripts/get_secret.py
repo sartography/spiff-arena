@@ -10,4 +10,4 @@ class GetSecret(Script):
         return """Returns the value for a previously configured secret."""
 
     def run(self, script_attributes_context: ScriptAttributesContext, *args: Any, **kwargs: Any) -> Any:
-        return SecretService.get_secret(args[0]).value
+        return SecretService.get_secret(args[0], exact=False).value

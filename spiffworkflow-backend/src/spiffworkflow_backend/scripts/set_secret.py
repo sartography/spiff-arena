@@ -28,4 +28,4 @@ class SetSecret(Script):
 
         secret_key = args[0]
         secret_value = args[1]
-        SecretService.update_secret(secret_key, secret_value, user.id, True)
+        SecretService.update_secret(secret_key, secret_value, user.id, True, exact=False)

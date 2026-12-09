@@ -10,6 +10,7 @@ from spiffworkflow_backend.config import HTTP_REQUEST_TIMEOUT_SECONDS
 from spiffworkflow_backend.models.db import db
 from spiffworkflow_backend.models.typeahead import TypeaheadModel
 from spiffworkflow_backend.services.connector_proxy_service import connector_proxy_request_proxies
+from spiffworkflow_backend.utils.db_utils import exact_string_match
 
 
 def connector_proxy_typeahead_url() -> Any:
@@ -28,7 +29,7 @@ def _local_typeahead(category: str, prefix: str, limit: int) -> flask.wrappers.R
     results = (
         db.session.query(TypeaheadModel.result)
         .filter(
-            TypeaheadModel.category == category,
+            exact_string_match(TypeaheadModel.category, category),
             TypeaheadModel.search_term.ilike(f"{prefix}%"),  # type: ignore
         )
         .order_by(TypeaheadModel.search_term)
@@ -60,4 +61,7 @@ def _remote_typeahead(category: str, prefix: str, limit: int) -> flask.wrappers.
 
 
 def _has_local_data(category: str) -> bool:
-    return db.session.query(TypeaheadModel.category).filter_by(category=category).first() is not None
+    return (
+        db.session.query(TypeaheadModel.category).filter(exact_string_match(TypeaheadModel.category, category)).first()
+        is not None
+    )

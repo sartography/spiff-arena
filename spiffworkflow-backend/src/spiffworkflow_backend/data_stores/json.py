@@ -58,7 +58,7 @@ class JSONDataStore(BpmnDataStoreSpecification, DataStoreCRUD):  # type: ignore
                 exact_string_match(JSONDataStoreModel.location, process_group_identifier),
             )
         else:
-            query = query.filter_by(name=identifier)
+            query = query.filter(exact_string_match(JSONDataStoreModel.name, identifier))
         return query.order_by(JSONDataStoreModel.name)
 
     @staticmethod

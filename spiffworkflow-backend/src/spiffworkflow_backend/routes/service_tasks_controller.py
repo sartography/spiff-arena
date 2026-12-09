@@ -72,10 +72,12 @@ def authentication_callback(
         verify_token(token, force_run=True)
         remote_app = OAuthService.remote_app(service, token)
         response = remote_app.authorized_response()
-        SecretService.update_secret(f"{service}_{auth_method}", response["access_token"], g.user.id, create_if_not_exists=True)
+        SecretService.update_secret(
+            f"{service}_{auth_method}", response["access_token"], g.user.id, create_if_not_exists=True, exact=False
+        )
     else:
         verify_token(request.args.get("token"), force_run=True)
         response = request.args["response"]
-        SecretService.update_secret(f"{service}/{auth_method}", response, g.user.id, create_if_not_exists=True)
+        SecretService.update_secret(f"{service}/{auth_method}", response, g.user.id, create_if_not_exists=True, exact=False)
     db.session.commit()
     return redirect(f"{current_app.config['SPIFFWORKFLOW_BACKEND_FRONTEND_URL']}/configuration")

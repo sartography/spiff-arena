@@ -1,4 +1,5 @@
 import re
+from typing import Any
 
 import sentry_sdk
 from flask import current_app
@@ -52,8 +53,16 @@ class SecretService:
         return secret_model
 
     @staticmethod
-    def get_secret(key: str) -> SecretModel:
-        secret = db.session.query(SecretModel).filter(exact_string_match(SecretModel.key, key)).first()
+    def _key_matches(key: str, exact: bool) -> Any:
+        """exact is for keys from a url, which permissions checked as spelled. Workflows pass exact=False to keep
+        the database's comparison, so on MySQL's default collation a workflow may use a key with different casing."""
+        if exact:
+            return exact_string_match(SecretModel.key, key)
+        return SecretModel.key == key
+
+    @classmethod
+    def get_secret(cls, key: str, exact: bool = True) -> SecretModel:
+        secret = db.session.query(SecretModel).filter(cls._key_matches(key, exact)).first()
         if isinstance(secret, SecretModel):
             return secret
         else:
@@ -69,9 +78,10 @@ class SecretService:
         value: str,
         user_id: int | None = None,
         create_if_not_exists: bool | None = False,
+        exact: bool = True,
     ) -> None:
         """Does this pass pre commit?"""
-        secret_model = SecretModel.query.filter(exact_string_match(SecretModel.key, key)).first()
+        secret_model = SecretModel.query.filter(cls._key_matches(key, exact)).first()
         if secret_model:
             value = cls._encrypt(value)
             secret_model.value = value
@@ -118,7 +128,7 @@ class SecretService:
             spiff_secret_match = re.match(r".*SPIFF_SECRET:(?P<variable_name>\w+).*", value)
             if spiff_secret_match is not None:
                 spiff_variable_name = spiff_secret_match.group("variable_name")
-                secret = cls.get_secret(spiff_variable_name)
+                secret = cls.get_secret(spiff_variable_name, exact=False)
                 with sentry_sdk.start_span(op="task", name="decrypt_secret"):
                     decrypted_value = cls._decrypt(secret.value)
                     return re.sub(r"\bSPIFF_SECRET:\w+", decrypted_value, value)
