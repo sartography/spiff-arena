@@ -1,8 +1,10 @@
 import os
 import re
 import sys
+import uuid
 from pathlib import Path
 from types import SimpleNamespace
+from unittest.mock import patch
 
 import pytest
 from flask import Flask
@@ -343,6 +345,26 @@ class TestProcessModelService(BaseTest):
             permission_base_uri="/v1.0/process-instances",
             process_model_identifiers=["a/allowed", "a/denied"],
         )
+        assert permitted == ["a/allowed"]
+
+    def test_model_permission_fast_path_needs_a_grant_that_covers_every_id(
+        self,
+        app: Flask,
+        with_db_and_bpmn_file_cleanup: None,
+    ) -> None:
+        user = self.find_or_create_user("prefix_user")
+        UserService.add_user_to_group_by_group_identifier(user, "prefix_group")
+        # a partial prefix: it covers ids starting with "a", not every id
+        AuthorizationService.add_permission_from_uri_or_macro("prefix_group", "create", "/process-instances/a*")
+
+        # a sample id that starts with "a" used to make the fast path return every id
+        with patch("uuid.uuid4", return_value=uuid.UUID("aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa")):
+            permitted = ProcessModelService.process_model_identifiers_with_permission_for_user(
+                user=user,
+                permission_to_check="create",
+                permission_base_uri="/v1.0/process-instances",
+                process_model_identifiers=["a/allowed", "b/not_allowed"],
+            )
         assert permitted == ["a/allowed"]
 
     @pytest.mark.skipif(

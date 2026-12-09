@@ -66,6 +66,11 @@ To allow reading and DISALLOW updating, it would look like this:
 ["read", "DENY:update"]
 ```
 
+### How URIs Are Matched
+
+A `*` is only allowed at the end of a `uri`, and a trailing `%` works the same way. Every other character matches only itself, so `/process-groups/my_group:*` does not cover `my-group`.
+Permits match exactly, including case. A deny also covers spellings that differ only in case, accents, compatibility characters such as `ﬃ` for `ffi`, or trailing spaces, such as `/secrets/mykey` for a deny on `/secrets/MyKey`.
+
 ## Default Permissions and User Groups\*\*
 
 ### The "everybody" Group

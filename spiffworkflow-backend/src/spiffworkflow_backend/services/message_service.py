@@ -49,6 +49,7 @@ from spiffworkflow_backend.services.process_instance_service import ProcessInsta
 from spiffworkflow_backend.services.upsearch_service import UpsearchService
 from spiffworkflow_backend.services.user_service import UserService
 from spiffworkflow_backend.services.workflow_execution_service import TaskRunnability
+from spiffworkflow_backend.utils.db_utils import exact_string_match
 
 
 class MessageServiceError(Exception):
@@ -364,6 +365,19 @@ class MessageService:
             )
 
     @classmethod
+    def _message_name_matches(cls, column: Any, message_instance_send: MessageInstanceModel) -> Any:
+        """Filter for receivers of this send by message name.
+
+        A send without a process instance came from outside a workflow, such as POST /messages or the public form.
+        Permissions checked its name as spelled in the url, so it must only reach messages with exactly that name,
+        even with a case and accent insensitive collation. Sends thrown by a workflow keep the database's comparison.
+        """
+        # the model types process_instance_id as int, but the column is nullable
+        if not message_instance_send.process_instance_id:
+            return exact_string_match(column, message_instance_send.name)
+        return column == message_instance_send.name
+
+    @classmethod
     def _try_correlate_with_existing_receiver(
         cls,
         message_instance_send: MessageInstanceModel,
@@ -373,12 +387,13 @@ class MessageService:
         instrumentation: MessageSendInstrumentation | None = None,
     ) -> MessageInstanceModel | None:
         """Try to find and correlate with an existing process instance waiting for this message."""
-        available_receive_messages_query = MessageInstanceModel.query.options(
-            selectinload(MessageInstanceModel.correlation_rules)
-        ).filter_by(
-            name=message_instance_send.name,
-            status=MessageStatuses.ready.value,
-            message_type=MessageTypes.receive.value,
+        available_receive_messages_query = (
+            MessageInstanceModel.query.options(selectinload(MessageInstanceModel.correlation_rules))
+            .filter(cls._message_name_matches(MessageInstanceModel.name, message_instance_send))
+            .filter_by(
+                status=MessageStatuses.ready.value,
+                message_type=MessageTypes.receive.value,
+            )
         )
         if receiving_process_instance_id is not None:
             available_receive_messages_query = available_receive_messages_query.filter_by(
@@ -508,7 +523,9 @@ class MessageService:
 
         try:
             message_triggerable_process_model: MessageTriggerableProcessModel | None = (
-                MessageTriggerableProcessModel.query.filter_by(message_name=message_instance_send.name).first()
+                MessageTriggerableProcessModel.query.filter(
+                    cls._message_name_matches(MessageTriggerableProcessModel.message_name, message_instance_send)
+                ).first()
             )
 
             if message_triggerable_process_model is None:
@@ -1045,8 +1062,8 @@ class MessageService:
     @classmethod
     def find_message_triggerable_process_model(cls, modified_message_name: str) -> MessageTriggerableProcessModel:
         message_name, process_group_identifier = MessageInstanceModel.split_modified_message_name(modified_message_name)
-        potential_matches: list[MessageTriggerableProcessModel] = MessageTriggerableProcessModel.query.filter_by(
-            message_name=message_name
+        potential_matches: list[MessageTriggerableProcessModel] = MessageTriggerableProcessModel.query.filter(
+            exact_string_match(MessageTriggerableProcessModel.message_name, message_name)
         ).all()
         actual_matches = []
         for potential_match in potential_matches:

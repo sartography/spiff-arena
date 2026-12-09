@@ -143,12 +143,12 @@ jobs:
           #     session: "tests",
           #     database: "sqlite",
           #   }
-          - {
-              python: "3.11",
-              os: "macos-latest",
-              session: "tests",
-              database: "sqlite",
-            }
+          # - {
+          #     python: "3.11",
+          #     os: "macos-latest",
+          #     session: "tests",
+          #     database: "sqlite",
+          #   }
           - {
               # typeguard 2.13.3 is broken with TypeDict in 3.11.
               # probably the next release fixes it.

@@ -21,6 +21,7 @@ from spiffworkflow_backend.models.kkv_data_store_entry import KKVDataStoreEntryM
 from spiffworkflow_backend.services.git_service import GitService
 from spiffworkflow_backend.services.process_model_service import ProcessModelService
 from spiffworkflow_backend.services.upsearch_service import UpsearchService
+from spiffworkflow_backend.utils.db_utils import exact_string_match
 
 DataStoreClass: TypeAlias = type[DataStoreCRUD]
 
@@ -141,7 +142,13 @@ def _kkv_filtered_items(
     paginate: bool,
 ) -> flask.wrappers.Response:
     """Return KKV entries filtered by top_level_key and/or secondary_key."""
-    store_model = db.session.query(KKVDataStoreModel).filter_by(identifier=identifier, location=location).first()
+    store_model = (
+        db.session.query(KKVDataStoreModel)
+        .filter(
+            exact_string_match(KKVDataStoreModel.identifier, identifier), exact_string_match(KKVDataStoreModel.location, location)
+        )
+        .first()
+    )
 
     if store_model is None:
         raise ApiError(
@@ -258,6 +265,12 @@ def _data_store_upsert(body: dict, insert: bool) -> flask.wrappers.Response:
         data_store_model = data_store_class.create_instance(identifier, location)
     else:
         data_store_model = data_store_class.existing_instance(identifier, location)
+        if data_store_model is None:
+            raise ApiError(
+                "data_store_not_found",
+                f"Could not find data store '{identifier}' at location '{location}'.",
+                status_code=404,
+            )
 
     data_store_model.name = name
     data_store_model.schema = schema
@@ -362,7 +375,13 @@ def data_store_write_items(data_store_type: str, identifier: str, location: str 
             status_code=400,
         )
 
-    store_model = db.session.query(KKVDataStoreModel).filter_by(identifier=identifier, location=location).first()
+    store_model = (
+        db.session.query(KKVDataStoreModel)
+        .filter(
+            exact_string_match(KKVDataStoreModel.identifier, identifier), exact_string_match(KKVDataStoreModel.location, location)
+        )
+        .first()
+    )
 
     if store_model is None:
         raise ApiError(

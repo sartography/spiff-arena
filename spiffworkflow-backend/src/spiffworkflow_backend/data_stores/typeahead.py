@@ -8,6 +8,7 @@ from SpiffWorkflow.task import Task as SpiffTask  # type: ignore
 from spiffworkflow_backend.data_stores.crud import DataStoreCRUD
 from spiffworkflow_backend.models.db import db
 from spiffworkflow_backend.models.typeahead import TypeaheadModel
+from spiffworkflow_backend.utils.db_utils import exact_string_match
 
 
 class TypeaheadDataStore(BpmnDataStoreSpecification, DataStoreCRUD):  # type: ignore
@@ -29,7 +30,9 @@ class TypeaheadDataStore(BpmnDataStoreSpecification, DataStoreCRUD):  # type: ig
 
     @staticmethod
     def get_data_store_query(name: str, process_group_identifier: str | None) -> Any:
-        return TypeaheadModel.query.filter_by(category=name).order_by(TypeaheadModel.category, TypeaheadModel.search_term)
+        return TypeaheadModel.query.filter(exact_string_match(TypeaheadModel.category, name)).order_by(
+            TypeaheadModel.category, TypeaheadModel.search_term
+        )
 
     @staticmethod
     def build_response_item(model: Any) -> dict[str, Any]:
@@ -69,7 +72,7 @@ class TypeaheadDataStore(BpmnDataStoreSpecification, DataStoreCRUD):  # type: ig
 
     @classmethod
     def clear(cls, identifier: str, location: str | None) -> None:
-        models = db.session.query(TypeaheadModel).filter_by(category=identifier).all()
+        models = db.session.query(TypeaheadModel).filter(exact_string_match(TypeaheadModel.category, identifier)).all()
 
         for model_to_delete in models:
             db.session.delete(model_to_delete)
