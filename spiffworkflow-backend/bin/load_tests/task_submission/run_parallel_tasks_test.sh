@@ -320,6 +320,10 @@ fi
 if [[ -n "$process_instance_guid" ]]; then
   process_instance_id=$(mysql_scalar_query "SELECT id FROM process_instance WHERE guid = '${process_instance_guid}';" 2>/dev/null || true)
   if ! [[ "$process_instance_id" =~ ^[0-9]+$ ]]; then
+    if [[ "$DB_CHECKS" == "always" ]]; then
+      echo "Error: could not find process instance ${process_instance_guid} in MySQL database ${MYSQL_DATABASE}, and DB_CHECKS=always"
+      exit 1
+    fi
     echo "Skipping database checks because process instance ${process_instance_guid} was not found in MySQL database ${MYSQL_DATABASE}"
     exit $k6_exit_code
   fi
