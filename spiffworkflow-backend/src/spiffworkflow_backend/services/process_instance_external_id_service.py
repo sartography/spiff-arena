@@ -210,7 +210,8 @@ def _wrap_with_process_instance_id_resolution(function: Callable) -> Callable:
         value = kwargs.get(PARAMETER_NAME)
         if value is not None:
             kwargs[PARAMETER_NAME] = ProcessInstanceExternalIdService.internal_id(value)
-            if ProcessInstanceExternalIdService.enabled() and MODEL_PARAMETER_NAME in kwargs:
+            # numeric ids too: otherwise a grant on one model's path reaches another model's instances
+            if MODEL_PARAMETER_NAME in kwargs:
                 _assert_instance_belongs_to_model(kwargs[PARAMETER_NAME], kwargs[MODEL_PARAMETER_NAME], value)
         return function(*args, **kwargs)
 

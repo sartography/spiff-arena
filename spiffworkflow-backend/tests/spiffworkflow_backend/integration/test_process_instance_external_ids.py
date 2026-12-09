@@ -18,6 +18,7 @@ from spiffworkflow_backend.services.process_instance_external_id_service import 
 from spiffworkflow_backend.services.process_instance_external_id_service import external_process_instance_id
 from spiffworkflow_backend.services.process_model_service import ProcessModelService
 from tests.spiffworkflow_backend.helpers.base_test import BaseTest
+from tests.spiffworkflow_backend.helpers.test_data import load_test_spec
 
 UUID_PATTERN = re.compile(r"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$")
 
@@ -142,6 +143,30 @@ class TestProcessInstanceExternalIds(BaseTest):
             process_instance_id = ProcessInstanceExternalIdService.internal_id(guid)
             with patch.object(db.session, "execute", side_effect=OperationalError("select", {}, Exception("db down"))):
                 assert external_process_instance_id(process_instance_id) == guid
+
+    @pytest.mark.parametrize("numeric_ids_hidden", [False, True])
+    def test_a_grant_on_one_model_does_not_reach_another_models_instances(
+        self,
+        app: Flask,
+        client: TestClient,
+        with_db_and_bpmn_file_cleanup: None,
+        numeric_ids_hidden: bool,
+    ) -> None:
+        other_model = load_test_spec("group_b/model_b", process_model_source_directory="hello_world")
+        other_instance = self.create_process_instance_from_process_model(other_model, status="complete")
+        external_id = other_instance.guid if numeric_ids_hidden else other_instance.id
+        user = self.find_or_create_user("model_a_user")
+        self.add_permissions_to_user(user, target_uri="/v1.0/process-instances/group_a:model_a/*", permission_names=["delete"])
+        headers = self.logged_in_headers(user)
+
+        with self.app_config_mock(app, CONFIG_KEY, numeric_ids_hidden):
+            response = client.delete(f"/v1.0/process-instances/group_b:model_b/{external_id}", headers=headers)
+            assert response.status_code == 403
+            # the user may delete under group_a:model_a, but this instance is not one of its instances
+            response = client.delete(f"/v1.0/process-instances/group_a:model_a/{external_id}", headers=headers)
+            assert response.status_code == 404
+        db.session.expire_all()
+        assert ProcessInstanceModel.query.filter_by(id=other_instance.id).first() is not None
 
     def test_disabled_keeps_numeric_ids(
         self,
