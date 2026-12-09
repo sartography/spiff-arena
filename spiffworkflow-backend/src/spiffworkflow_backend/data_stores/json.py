@@ -27,14 +27,7 @@ class JSONDataStore(BpmnDataStoreSpecification, DataStoreCRUD):  # type: ignore
 
     @staticmethod
     def existing_instance(identifier: str, location: str) -> Any:
-        return (
-            db.session.query(JSONDataStoreModel)
-            .filter(
-                exact_string_match(JSONDataStoreModel.identifier, identifier),
-                exact_string_match(JSONDataStoreModel.location, location),
-            )
-            .first()
-        )
+        return db.session.query(JSONDataStoreModel).filter_by(identifier=identifier, location=location).first()
 
     @staticmethod
     def existing_data_stores(process_group_identifiers: list[str] | None = None) -> list[dict[str, Any]]:

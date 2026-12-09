@@ -265,6 +265,12 @@ def _data_store_upsert(body: dict, insert: bool) -> flask.wrappers.Response:
         data_store_model = data_store_class.create_instance(identifier, location)
     else:
         data_store_model = data_store_class.existing_instance(identifier, location)
+        if data_store_model is None:
+            raise ApiError(
+                "data_store_not_found",
+                f"Could not find data store '{identifier}' at location '{location}'.",
+                status_code=404,
+            )
 
     data_store_model.name = name
     data_store_model.schema = schema
