@@ -5,14 +5,14 @@ from dataclasses import dataclass
 from typing import Any
 from uuid import uuid4
 
+from flask import current_app
+from flask import has_app_context
 from flask_sqlalchemy.query import Query
 from sqlalchemy import ForeignKey
 from sqlalchemy import desc
 from sqlalchemy.orm import relationship
 from sqlalchemy.orm import validates
 
-from spiffworkflow_backend.helpers.external_process_instance_id import numeric_process_instance_ids_hidden
-from spiffworkflow_backend.helpers.external_process_instance_id import warn_missing_guid
 from spiffworkflow_backend.helpers.spiff_enum import SpiffEnum
 from spiffworkflow_backend.models.bpmn_process import BpmnProcessModel
 from spiffworkflow_backend.models.bpmn_process_definition import BpmnProcessDefinitionModel
@@ -21,6 +21,10 @@ from spiffworkflow_backend.models.db import db
 from spiffworkflow_backend.models.future_task import FutureTaskModel
 from spiffworkflow_backend.models.task import TaskModel
 from spiffworkflow_backend.models.user import UserModel
+
+HIDE_NUMERIC_IDS_CONFIG_KEY = "SPIFFWORKFLOW_BACKEND_HIDE_NUMERIC_PROCESS_INSTANCE_IDS"
+# warn once per process instance per process, not on every request that shows it
+_ids_warned_missing_guid: set[int] = set()
 
 
 class ProcessInstanceNotFoundError(Exception):
@@ -154,16 +158,32 @@ class ProcessInstanceModel(SpiffworkflowBaseDBModel):
         )
         return future_tasks
 
+    @classmethod
+    def numeric_ids_hidden(cls) -> bool:
+        if not has_app_context():  # type: ignore[no-untyped-call]
+            return False
+        return bool(current_app.config.get(HIDE_NUMERIC_IDS_CONFIG_KEY))
+
+    @classmethod
+    def warn_missing_guid(cls, process_instance_id: int) -> None:
+        if process_instance_id in _ids_warned_missing_guid:
+            return
+        _ids_warned_missing_guid.add(process_instance_id)
+        current_app.logger.warning(
+            f"{HIDE_NUMERIC_IDS_CONFIG_KEY} is on but process instance {process_instance_id} has no guid,"
+            " so the API shows no id for it. Run bin/backfill_process_instance_guids.py."
+        )
+
     @property
     def external_id(self) -> int | str | None:
         """The id the API shows: the guid when SPIFFWORKFLOW_BACKEND_HIDE_NUMERIC_PROCESS_INSTANCE_IDS is on.
 
         None for a row with no guid yet: never fall back to the numeric id.
         """
-        if not numeric_process_instance_ids_hidden():
+        if not self.numeric_ids_hidden():
             return self.id
         if self.guid is None:
-            warn_missing_guid(self.id)
+            self.warn_missing_guid(self.id)
         return self.guid
 
     def serialized(self) -> dict[str, Any]:

@@ -6,8 +6,8 @@ from flask.app import Flask
 from starlette.testclient import TestClient
 
 import spiffworkflow_backend
-from spiffworkflow_backend.helpers.external_process_instance_id import CONFIG_KEY
 from spiffworkflow_backend.models.db import db
+from spiffworkflow_backend.models.process_instance import HIDE_NUMERIC_IDS_CONFIG_KEY as CONFIG_KEY
 from spiffworkflow_backend.models.process_instance import ProcessInstanceModel
 from spiffworkflow_backend.models.user import UserModel
 from spiffworkflow_backend.services.process_instance_external_id_service import ProcessInstanceExternalIdService

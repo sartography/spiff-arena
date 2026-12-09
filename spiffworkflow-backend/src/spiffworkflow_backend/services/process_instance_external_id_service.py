@@ -23,8 +23,6 @@ from sqlalchemy import select
 from sqlalchemy import update
 
 from spiffworkflow_backend.exceptions.api_error import ApiError
-from spiffworkflow_backend.helpers.external_process_instance_id import numeric_process_instance_ids_hidden
-from spiffworkflow_backend.helpers.external_process_instance_id import warn_missing_guid
 from spiffworkflow_backend.models.db import db
 from spiffworkflow_backend.models.process_instance import ProcessInstanceModel
 
@@ -47,7 +45,7 @@ def _not_found(value: Any) -> ApiError:
 class ProcessInstanceExternalIdService:
     @classmethod
     def enabled(cls) -> bool:
-        return numeric_process_instance_ids_hidden()
+        return ProcessInstanceModel.numeric_ids_hidden()
 
     @classmethod
     def external_id_for(cls, process_instance_id: int | None) -> int | str | None:
@@ -110,7 +108,7 @@ class ProcessInstanceExternalIdService:
             ).all()
             for row_id, guid in rows:
                 if guid is None:
-                    warn_missing_guid(row_id)
+                    ProcessInstanceModel.warn_missing_guid(row_id)
                 cache[row_id] = guid
         result: dict[int, int | str] = {}
         for i in ids:
