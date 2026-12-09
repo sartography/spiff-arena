@@ -224,7 +224,7 @@ class ServiceTaskDelegate:
             secret_prefix = "secret:"  # noqa: S105
             if value.startswith(secret_prefix):
                 key = value.removeprefix(secret_prefix)
-                secret = SecretService.get_secret(key)
+                secret = SecretService.get_secret(key, exact=False)
                 with sentry_sdk.start_span(op="task", name="decrypt_secret"):
                     return SecretService._decrypt(secret.value)
 
@@ -460,7 +460,7 @@ class ServiceTaskDelegate:
                 secret_key = parsed_response["auth"]
                 refreshed_token_set = json.dumps(parsed_response["refreshed_token_set"])
                 user_id = g.user.id if UserService.has_user() else None
-                SecretService.update_secret(secret_key, refreshed_token_set, user_id)
+                SecretService.update_secret(secret_key, refreshed_token_set, user_id, exact=False)
                 return json.dumps(parsed_response["api_response"])
 
 

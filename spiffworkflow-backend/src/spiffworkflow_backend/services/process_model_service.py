@@ -456,14 +456,15 @@ class ProcessModelService(FileSystemService):
         permission_assignments = AuthorizationService.all_permission_assignments_for_user(user=user)
 
         # if user has access to uri/* with that permission then there's no reason to check each one individually,
-        # unless a deny could apply to some of them
+        # unless a deny could apply to some of them.
+        # check the wildcard uri itself, not a sample id: only a grant whose prefix covers all of uri/ matches it,
+        # while a partial prefix like uri/a* would match a sample id that happens to start with "a".
         has_deny = any(pa.grant_type == "deny" and pa.permission == permission_to_check for pa in permission_assignments)
         if not has_deny:
-            guid_of_non_existent_item_to_check_perms_against = str(uuid.uuid4())
             if AuthorizationService.permission_assignments_include(
                 permission_assignments=permission_assignments,
                 permission=permission_to_check,
-                target_uri=f"{permission_base_uri}/{guid_of_non_existent_item_to_check_perms_against}",
+                target_uri=f"{permission_base_uri}/*",
             ):
                 return process_model_identifiers
 

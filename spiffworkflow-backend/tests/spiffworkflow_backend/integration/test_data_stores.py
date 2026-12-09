@@ -97,3 +97,25 @@ class TestDataStores(BaseTest):
         assert response.json()["pagination"]["pages"] == 8
 
         assert expected_item_in_response in response.json()["results"]
+
+    def test_update_unknown_data_store_returns_404(
+        self,
+        app: Flask,
+        client: TestClient,
+        with_db_and_bpmn_file_cleanup: None,
+        with_super_admin_user: UserModel,
+    ) -> None:
+        for data_store_type in ["json", "kkv"]:
+            response = client.put(
+                "/v1.0/data-stores",
+                headers=self.logged_in_headers(with_super_admin_user),
+                json={
+                    "type": data_store_type,
+                    "name": "Missing",
+                    "id": "missing",
+                    "location": "nowhere",
+                    "schema": "{}",
+                },
+            )
+            assert response.status_code == 404
+            assert response.json()["error_code"] == "data_store_not_found"
