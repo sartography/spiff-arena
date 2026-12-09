@@ -2,6 +2,7 @@ import re
 from pathlib import Path
 from unittest.mock import patch
 
+import pytest
 import yaml
 from flask.app import Flask
 from sqlalchemy.exc import OperationalError
@@ -13,6 +14,7 @@ from spiffworkflow_backend.models.process_instance import HIDE_NUMERIC_IDS_CONFI
 from spiffworkflow_backend.models.process_instance import ProcessInstanceModel
 from spiffworkflow_backend.models.user import UserModel
 from spiffworkflow_backend.services.process_instance_external_id_service import ProcessInstanceExternalIdService
+from spiffworkflow_backend.services.process_instance_external_id_service import ProcessInstanceMissingGuidError
 from spiffworkflow_backend.services.process_instance_external_id_service import external_process_instance_id
 from spiffworkflow_backend.services.process_model_service import ProcessModelService
 from tests.spiffworkflow_backend.helpers.base_test import BaseTest
@@ -158,7 +160,7 @@ class TestProcessInstanceExternalIds(BaseTest):
         response = client.get(f"/v1.0/tasks?process_instance_id={process_instance.id}", headers=headers)
         assert response.json()["results"][0]["process_instance_id"] == process_instance.id
 
-    def test_rows_without_a_guid_get_one(
+    def test_rows_without_a_guid_until_the_backfill(
         self,
         app: Flask,
         client: TestClient,
@@ -180,11 +182,9 @@ class TestProcessInstanceExternalIds(BaseTest):
             ids = sorted([r["id"] for r in response.json()["results"]], key=str)
             assert ids == sorted([existing_guid, None], key=str)
 
-            # building a link (inside the engine) gives the row its guid instead of failing the task
-            link_guid = ProcessInstanceExternalIdService.external_id_for_url(process_instance.id)
-            assert UUID_PATTERN.match(str(link_guid))
-            assert ProcessInstanceExternalIdService.external_id_for_url(process_instance.id) == link_guid
-            db.session.rollback()
+            # a link (task link, connector callback) would not work without a saved guid, so building one fails
+            with pytest.raises(ProcessInstanceMissingGuidError):
+                ProcessInstanceExternalIdService.external_id_for_url(process_instance.id)
 
         assert ProcessInstanceExternalIdService.backfill_guids(batch_size=1) == 1
         assert ProcessInstanceExternalIdService.backfill_guids(batch_size=1) == 0

@@ -1,11 +1,16 @@
 import os
+from unittest.mock import patch
 
 import pytest
 from flask import Flask
 from flask import current_app
 
+from spiffworkflow_backend.models.process_instance import HIDE_NUMERIC_IDS_CONFIG_KEY
+from spiffworkflow_backend.scripts.script import Script
+from spiffworkflow_backend.services.process_model_test_runner_service import MOCK_PROCESS_INSTANCE_GUID
 from spiffworkflow_backend.services.process_model_test_runner_service import NoTestCasesFoundError
 from spiffworkflow_backend.services.process_model_test_runner_service import ProcessModelTestRunner
+from spiffworkflow_backend.services.process_model_test_runner_service import ProcessModelTestRunnerScriptEngine
 from spiffworkflow_backend.services.process_model_test_runner_service import UnsupporterRunnerDelegateGivenError
 from tests.spiffworkflow_backend.helpers.base_test import BaseTest
 
@@ -111,6 +116,22 @@ class TestProcessModelTestRunner(BaseTest):
     ) -> None:
         process_model_test_runner = self._run_model_tests(bpmn_process_directory_name="conditional-catch-event")
         assert len(process_model_test_runner.test_case_results) == 1
+
+    @pytest.mark.parametrize("numeric_ids_hidden,expected_id", [(False, 1), (True, MOCK_PROCESS_INSTANCE_GUID)])
+    def test_links_use_the_process_instance_id_shape_of_the_current_mode(
+        self,
+        app: Flask,
+        numeric_ids_hidden: bool,
+        expected_id: int | str,
+    ) -> None:
+        script_engine = ProcessModelTestRunnerScriptEngine()
+        with (
+            self.app_config_mock(app, HIDE_NUMERIC_IDS_CONFIG_KEY, numeric_ids_hidden),
+            patch.object(Script, "generate_augmented_list", return_value={}) as generate_augmented_list,
+        ):
+            script_engine._get_all_methods_for_context(None)
+        script_attributes_context = generate_augmented_list.call_args.args[0]
+        assert script_attributes_context.external_process_instance_id == expected_id
 
     def _run_model_tests(
         self,

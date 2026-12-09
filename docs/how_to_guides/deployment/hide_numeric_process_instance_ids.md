@@ -39,7 +39,7 @@ Some places can still show it, such as the debug endpoints, connector request pa
 4. Set `SPIFFWORKFLOW_BACKEND_HIDE_NUMERIC_PROCESS_INSTANCE_IDS=true` on all backend servers and background workers at the same time, then restart them.
 
 If a process instance has no UUID when the setting is on, the API shows no ID for it and logs a warning. Run the script again.
-When the system makes a link for such a process instance, for example for a task or a connector callback, it gives the process instance a UUID first.
+When the system needs a link for such a process instance, for example for a task or a connector callback, the task fails with an error that says to run the script.
 
 ## Effects on users and integrations
 

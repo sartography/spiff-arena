@@ -24,6 +24,7 @@ from sqlalchemy import update
 
 from spiffworkflow_backend.exceptions.api_error import ApiError
 from spiffworkflow_backend.models.db import db
+from spiffworkflow_backend.models.process_instance import HIDE_NUMERIC_IDS_CONFIG_KEY
 from spiffworkflow_backend.models.process_instance import ProcessInstanceModel
 
 PARAMETER_NAME = "process_instance_id"
@@ -32,6 +33,10 @@ _DIGITS = re.compile(r"^[0-9]+$")
 # handlers that take process_instance_id but must not resolve it.
 # login only passes it through to the frontend, and a stale value must not block logging in.
 _HANDLERS_NOT_RESOLVED = {"spiffworkflow_backend.routes.authentication_controller.login"}
+
+
+class ProcessInstanceMissingGuidError(Exception):
+    pass
 
 
 def _not_found(value: Any) -> ApiError:
@@ -61,30 +66,15 @@ class ProcessInstanceExternalIdService:
     def external_id_for_url(cls, process_instance_id: int | None) -> int | str | None:
         """external_id_for, for links we hand out (task links, connector callbacks).
 
-        These run inside the engine, so a row the backfill has not reached gets its guid here instead of
-        failing the task. It is saved with the engine's transaction, like the rest of the task's work.
-        This is a fallback only: a parallel step runs in its own session, which is rolled back, so its link
-        can point at a guid that was not saved. Finish the backfill before enabling.
+        Raises instead of returning None: a link without an id, or with a guid that is not saved, would never work.
         """
         external_id = cls.external_id_for(process_instance_id)
-        if external_id is not None or process_instance_id is None:
-            return external_id
-        table = ProcessInstanceModel.__table__
-        guid = str(uuid.uuid4())
-        result = db.session.execute(
-            update(table).where(table.c.id == process_instance_id).where(table.c.guid.is_(None)).values(guid=guid)
-        )
-        if result.rowcount != 1:
-            # someone else (the backfill) gave it one first. read it with a locking read: a plain read could
-            # still see the old snapshot (mysql repeatable read).
-            guid = db.session.execute(
-                select(table.c.guid).where(table.c.id == process_instance_id).with_for_update()
-            ).scalar_one_or_none()
-            if guid is None:
-                raise _not_found(process_instance_id)
-        if has_request_context():  # type: ignore[no-untyped-call]
-            g.setdefault("external_process_instance_ids", {})[process_instance_id] = guid
-        return guid
+        if external_id is None and process_instance_id is not None:
+            raise ProcessInstanceMissingGuidError(
+                f"Process instance {process_instance_id} has no guid, but {HIDE_NUMERIC_IDS_CONFIG_KEY} is on."
+                " Run bin/backfill_process_instance_guids.py."
+            )
+        return external_id
 
     @classmethod
     def external_ids_for(cls, process_instance_ids: Iterable[int | None]) -> dict[int, int | str]:

@@ -271,20 +271,26 @@ echo "$k6_output"
 # Extract process instance ID from k6 output
 process_instance_id_raw=$(echo "$k6_output" | grep "PROCESS_INSTANCE_ID_FOR_BASH:" | sed 's/.*PROCESS_INSTANCE_ID_FOR_BASH: //' | head -1)
 
+# with SPIFFWORKFLOW_BACKEND_HIDE_NUMERIC_PROCESS_INSTANCE_IDS on, the API gives a guid; it is resolved after the mysql check
+process_instance_guid=$(echo "$process_instance_id_raw" | grep -oE '^[0-9a-f]{8}-([0-9a-f]{4}-){3}[0-9a-f]{12}' || true)
+
 # Clean the process instance ID (remove any extra characters, whitespace, etc.)
-process_instance_id=$(echo "$process_instance_id_raw" | tr -d '\r\n' | sed 's/[^0-9]//g')
+process_instance_id=""
+if [[ -z "$process_instance_guid" ]]; then
+  process_instance_id=$(echo "$process_instance_id_raw" | tr -d '\r\n' | sed 's/[^0-9]//g')
+fi
 
 echo "DEBUG: Raw process instance ID: '$process_instance_id_raw'"
 echo "DEBUG: Cleaned process instance ID: '$process_instance_id'"
 
-if [ -z "$process_instance_id" ] || [ "$process_instance_id" = "" ]; then
+if [ -z "$process_instance_id" ] && [ -z "$process_instance_guid" ]; then
   echo "⚠️  Could not extract process instance ID from k6 output"
   echo "Skipping database checks"
   exit $k6_exit_code
 fi
 
 # Validate it's a number
-if ! [[ "$process_instance_id" =~ ^[0-9]+$ ]]; then
+if [[ -z "$process_instance_guid" ]] && ! [[ "$process_instance_id" =~ ^[0-9]+$ ]]; then
   echo "⚠️  Process instance ID is not a valid number: '$process_instance_id'"
   echo "Skipping database checks"
   exit $k6_exit_code
@@ -292,7 +298,7 @@ fi
 
 echo ""
 echo "Test completed with exit code: ${k6_exit_code}"
-echo "Process Instance ID: ${process_instance_id}"
+echo "Process Instance ID: ${process_instance_guid:-$process_instance_id}"
 echo ""
 echo "Checking database for race condition indicators..."
 
@@ -309,6 +315,15 @@ fi
 if ! command -v mysql >/dev/null 2>&1; then
   echo "Skipping database checks because mysql is not available on PATH"
   exit $k6_exit_code
+fi
+
+if [[ -n "$process_instance_guid" ]]; then
+  process_instance_id=$(mysql_scalar_query "SELECT id FROM process_instance WHERE guid = '${process_instance_guid}';" 2>/dev/null || true)
+  if ! [[ "$process_instance_id" =~ ^[0-9]+$ ]]; then
+    echo "Skipping database checks because process instance ${process_instance_guid} was not found in MySQL database ${MYSQL_DATABASE}"
+    exit $k6_exit_code
+  fi
+  echo "Process instance ${process_instance_guid} has numeric ID ${process_instance_id}"
 fi
 
 if [[ "$DB_CHECKS" == "auto" ]]; then
