@@ -6,23 +6,23 @@ from flask.app import Flask
 from starlette.testclient import TestClient
 
 import spiffworkflow_backend
-from spiffworkflow_backend.helpers.public_process_instance_id import CONFIG_KEY
+from spiffworkflow_backend.helpers.external_process_instance_id import CONFIG_KEY
 from spiffworkflow_backend.models.db import db
 from spiffworkflow_backend.models.process_instance import ProcessInstanceModel
 from spiffworkflow_backend.models.user import UserModel
-from spiffworkflow_backend.services.process_instance_public_id_service import ProcessInstancePublicIdService
+from spiffworkflow_backend.services.process_instance_external_id_service import ProcessInstanceExternalIdService
 from spiffworkflow_backend.services.process_model_service import ProcessModelService
 from tests.spiffworkflow_backend.helpers.base_test import BaseTest
 
 UUID_PATTERN = re.compile(r"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$")
 
 
-class TestProcessInstancePublicIds(BaseTest):
+class TestProcessInstanceExternalIds(BaseTest):
     def _start_manual_task_instance(self, client: TestClient, user: UserModel) -> tuple[str, ProcessInstanceModel]:
         process_model, process_instance_id = self.create_and_run_process_instance(
             client=client,
             user=user,
-            process_group_id="public_ids",
+            process_group_id="external_ids",
             process_model_id="manual_task",
             bpmn_file_location="manual_task",
         )
@@ -163,13 +163,13 @@ class TestProcessInstancePublicIds(BaseTest):
             assert ids == sorted([existing_guid, None], key=str)
 
             # building a link (inside the engine) gives the row its guid instead of failing the task
-            link_guid = ProcessInstancePublicIdService.public_id_for_url(process_instance.id)
+            link_guid = ProcessInstanceExternalIdService.external_id_for_url(process_instance.id)
             assert UUID_PATTERN.match(str(link_guid))
-            assert ProcessInstancePublicIdService.public_id_for_url(process_instance.id) == link_guid
+            assert ProcessInstanceExternalIdService.external_id_for_url(process_instance.id) == link_guid
             db.session.rollback()
 
-        assert ProcessInstancePublicIdService.backfill_guids(batch_size=1) == 1
-        assert ProcessInstancePublicIdService.backfill_guids(batch_size=1) == 0
+        assert ProcessInstanceExternalIdService.backfill_guids(batch_size=1) == 1
+        assert ProcessInstanceExternalIdService.backfill_guids(batch_size=1) == 0
         db.session.expire_all()
         assert UUID_PATTERN.match(str(ProcessInstanceModel.query.filter_by(id=process_instance.id).one().guid))
         assert other_process_instance.guid == existing_guid

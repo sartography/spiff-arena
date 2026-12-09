@@ -11,8 +11,8 @@ from sqlalchemy import desc
 from sqlalchemy.orm import relationship
 from sqlalchemy.orm import validates
 
-from spiffworkflow_backend.helpers.public_process_instance_id import numeric_process_instance_ids_hidden
-from spiffworkflow_backend.helpers.public_process_instance_id import warn_missing_guid
+from spiffworkflow_backend.helpers.external_process_instance_id import numeric_process_instance_ids_hidden
+from spiffworkflow_backend.helpers.external_process_instance_id import warn_missing_guid
 from spiffworkflow_backend.helpers.spiff_enum import SpiffEnum
 from spiffworkflow_backend.models.bpmn_process import BpmnProcessModel
 from spiffworkflow_backend.models.bpmn_process_definition import BpmnProcessDefinitionModel
@@ -155,7 +155,7 @@ class ProcessInstanceModel(SpiffworkflowBaseDBModel):
         return future_tasks
 
     @property
-    def public_id(self) -> int | str | None:
+    def external_id(self) -> int | str | None:
         """The id the API shows: the guid when SPIFFWORKFLOW_BACKEND_HIDE_NUMERIC_PROCESS_INSTANCE_IDS is on.
 
         None for a row with no guid yet: never fall back to the numeric id.
@@ -170,7 +170,7 @@ class ProcessInstanceModel(SpiffworkflowBaseDBModel):
         """Return object data in serializeable format."""
         return {
             # the guid instead when SPIFFWORKFLOW_BACKEND_HIDE_NUMERIC_PROCESS_INSTANCE_IDS is on
-            "id": self.public_id,
+            "id": self.external_id,
             "actions": self.actions,
             "bpmn_version_control_identifier": self.bpmn_version_control_identifier,
             "bpmn_version_control_type": self.bpmn_version_control_type,

@@ -13,7 +13,7 @@ import time
 from spiffworkflow_backend import create_app
 from spiffworkflow_backend.models.db import db
 from spiffworkflow_backend.models.process_instance import ProcessInstanceModel
-from spiffworkflow_backend.services.process_instance_public_id_service import ProcessInstancePublicIdService
+from spiffworkflow_backend.services.process_instance_external_id_service import ProcessInstanceExternalIdService
 
 MAX_BATCH_SIZE = 10000
 
@@ -22,7 +22,7 @@ def main(batch_size: int) -> None:
     app = create_app()
     with app.app.app_context():
         start = time.time()
-        total = ProcessInstancePublicIdService.backfill_guids(
+        total = ProcessInstanceExternalIdService.backfill_guids(
             batch_size=batch_size,
             on_batch=lambda updated: print(
                 f"gave {updated} process instances a guid so far ({time.time() - start:.0f}s)", flush=True

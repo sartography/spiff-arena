@@ -660,7 +660,7 @@ class ProcessInstanceService:
     def runtime_to_process_instance_api(process_instance: ProcessInstanceModel) -> ProcessInstanceApi:
         """Returns an API model representing the state of the current process_instance."""
         process_instance_api = ProcessInstanceApi(
-            id=process_instance.public_id,
+            id=process_instance.external_id,
             status=process_instance.status,
             process_model_identifier=process_instance.process_model_identifier,
             process_model_display_name=process_instance.process_model_display_name,

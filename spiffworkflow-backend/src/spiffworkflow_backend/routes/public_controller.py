@@ -22,8 +22,8 @@ from spiffworkflow_backend.routes.process_api_blueprint import _task_submit_shar
 from spiffworkflow_backend.services.jinja_service import JinjaService
 from spiffworkflow_backend.services.message_service import MessageService
 from spiffworkflow_backend.services.monitoring_service import get_public_version_info_data
-from spiffworkflow_backend.services.process_instance_public_id_service import ProcessInstancePublicIdService
-from spiffworkflow_backend.services.process_instance_public_id_service import public_process_instance_id
+from spiffworkflow_backend.services.process_instance_external_id_service import ProcessInstanceExternalIdService
+from spiffworkflow_backend.services.process_instance_external_id_service import external_process_instance_id
 from spiffworkflow_backend.services.process_instance_runtime import ProcessInstanceRuntime
 from spiffworkflow_backend.services.process_model_service import ProcessModelService
 from spiffworkflow_backend.services.task_service import TaskService
@@ -106,7 +106,7 @@ def message_form_submit(
     response_json = {
         "form": next_form_contents,
         "task_guid": task_guid,
-        "process_instance_id": process_instance.public_id,
+        "process_instance_id": process_instance.external_id,
         "confirmation_message_markdown": confirmation_message_markdown,
     }
     return make_response(jsonify(response_json), 200)
@@ -142,7 +142,7 @@ def form_submit(
     response_json = {
         "form": next_form_contents,
         "task_guid": next_task_guid,
-        "process_instance_id": ProcessInstancePublicIdService.public_id_for(process_instance_id),
+        "process_instance_id": ProcessInstanceExternalIdService.external_id_for(process_instance_id),
         "confirmation_message_markdown": response_item.get("guest_confirmation"),
     }
     return make_response(jsonify(response_json), 200)
@@ -162,7 +162,7 @@ def form_show(
             error_code="task_not_found",
             message=(
                 f"Could not find completable task for {task_guid} in process_instance "
-                f"{public_process_instance_id(process_instance_id)}."
+                f"{external_process_instance_id(process_instance_id)}."
             ),
             status_code=404,
         )
@@ -182,7 +182,7 @@ def form_show(
     response_json = {
         "form": form,
         "task_guid": task_guid,
-        "process_instance_id": ProcessInstancePublicIdService.public_id_for(process_instance_id),
+        "process_instance_id": ProcessInstanceExternalIdService.external_id_for(process_instance_id),
         "confirmation_message_markdown": None,
     }
     return make_response(jsonify(response_json), 200)
@@ -254,7 +254,7 @@ def _assign_task_if_guest(task_model: TaskModel) -> bool:
                 error_code="completable_task_not_found",
                 message=(
                     f"Could not find completable task for {task_model.guid} in process_instance "
-                    f"{ProcessInstancePublicIdService.public_id_for(task_model.process_instance_id)}."
+                    f"{ProcessInstanceExternalIdService.external_id_for(task_model.process_instance_id)}."
                 ),
                 status_code=400,
             )

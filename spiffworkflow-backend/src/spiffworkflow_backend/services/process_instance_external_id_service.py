@@ -1,4 +1,4 @@
-"""Public process instance ids.
+"""External process instance ids.
 
 When SPIFFWORKFLOW_BACKEND_HIDE_NUMERIC_PROCESS_INSTANCE_IDS is on, the API names a process instance by
 process_instance.guid instead of its numeric primary key:
@@ -23,8 +23,8 @@ from sqlalchemy import select
 from sqlalchemy import update
 
 from spiffworkflow_backend.exceptions.api_error import ApiError
-from spiffworkflow_backend.helpers.public_process_instance_id import numeric_process_instance_ids_hidden
-from spiffworkflow_backend.helpers.public_process_instance_id import warn_missing_guid
+from spiffworkflow_backend.helpers.external_process_instance_id import numeric_process_instance_ids_hidden
+from spiffworkflow_backend.helpers.external_process_instance_id import warn_missing_guid
 from spiffworkflow_backend.models.db import db
 from spiffworkflow_backend.models.process_instance import ProcessInstanceModel
 
@@ -44,33 +44,33 @@ def _not_found(value: Any) -> ApiError:
     )
 
 
-class ProcessInstancePublicIdService:
+class ProcessInstanceExternalIdService:
     @classmethod
     def enabled(cls) -> bool:
         return numeric_process_instance_ids_hidden()
 
     @classmethod
-    def public_id_for(cls, process_instance_id: int | None) -> int | str | None:
-        """The id the API shows, for when only the numeric id is at hand (see ProcessInstanceModel.public_id).
+    def external_id_for(cls, process_instance_id: int | None) -> int | str | None:
+        """The id the API shows, for when only the numeric id is at hand (see ProcessInstanceModel.external_id).
 
         None for an unknown id or a row with no guid yet: never the numeric id when enabled.
         """
         if process_instance_id is None or not cls.enabled():
             return process_instance_id
-        return cls.public_ids_for([process_instance_id]).get(process_instance_id)
+        return cls.external_ids_for([process_instance_id]).get(process_instance_id)
 
     @classmethod
-    def public_id_for_url(cls, process_instance_id: int | None) -> int | str | None:
-        """public_id_for, for links we hand out (task links, connector callbacks).
+    def external_id_for_url(cls, process_instance_id: int | None) -> int | str | None:
+        """external_id_for, for links we hand out (task links, connector callbacks).
 
         These run inside the engine, so a row the backfill has not reached gets its guid here instead of
         failing the task. It is saved with the engine's transaction, like the rest of the task's work.
         This is a fallback only: a parallel step runs in its own session, which is rolled back, so its link
         can point at a guid that was not saved. Finish the backfill before enabling.
         """
-        public_id = cls.public_id_for(process_instance_id)
-        if public_id is not None or process_instance_id is None:
-            return public_id
+        external_id = cls.external_id_for(process_instance_id)
+        if external_id is not None or process_instance_id is None:
+            return external_id
         table = ProcessInstanceModel.__table__
         guid = str(uuid.uuid4())
         result = db.session.execute(
@@ -85,12 +85,12 @@ class ProcessInstancePublicIdService:
             if guid is None:
                 raise _not_found(process_instance_id)
         if has_request_context():  # type: ignore[no-untyped-call]
-            g.setdefault("public_process_instance_ids", {})[process_instance_id] = guid
+            g.setdefault("external_process_instance_ids", {})[process_instance_id] = guid
         return guid
 
     @classmethod
-    def public_ids_for(cls, process_instance_ids: Iterable[int | None]) -> dict[int, int | str]:
-        """Map numeric ids to public ids in one query. Unknown ids, and rows with no guid yet, are left out.
+    def external_ids_for(cls, process_instance_ids: Iterable[int | None]) -> dict[int, int | str]:
+        """Map numeric ids to external ids in one query. Unknown ids, and rows with no guid yet, are left out.
 
         Results, misses included, are cached for the request. List handlers call this up front so the JSON
         provider's per-object lookups (replace_id_in_serialized_object) cost no queries.
@@ -100,7 +100,7 @@ class ProcessInstancePublicIdService:
             return {i: i for i in ids}
         cache: dict[int, str | None] = {}
         if has_request_context():  # type: ignore[no-untyped-call]
-            cache = g.setdefault("public_process_instance_ids", {})
+            cache = g.setdefault("external_process_instance_ids", {})
         missing = ids - cache.keys()
         if missing:
             for i in missing:
@@ -120,22 +120,22 @@ class ProcessInstancePublicIdService:
         return result
 
     @classmethod
-    def prefetch_public_ids(cls, process_instance_ids: Iterable[int | None]) -> None:
-        """Look up the public ids of a page of rows in one query, before the JSON provider needs them."""
+    def prefetch_external_ids(cls, process_instance_ids: Iterable[int | None]) -> None:
+        """Look up the external ids of a page of rows in one query, before the JSON provider needs them."""
         if cls.enabled():
-            cls.public_ids_for(process_instance_ids)
+            cls.external_ids_for(process_instance_ids)
 
     @classmethod
     def replace_id_in_serialized_object(cls, serialized: Any) -> Any:
-        """For the JSON provider: a model, dataclass or row that it turned into a dict carries the public id.
+        """For the JSON provider: a model, dataclass or row that it turned into a dict carries the external id.
 
-        Dicts that handlers build themselves do not pass through here; they use ProcessInstanceModel.public_id.
+        Dicts that handlers build themselves do not pass through here; they use ProcessInstanceModel.external_id.
         """
         if not cls.enabled() or not isinstance(serialized, dict):
             return serialized
         value = serialized.get(PARAMETER_NAME)
         if isinstance(value, int) and not isinstance(value, bool):
-            serialized[PARAMETER_NAME] = cls.public_id_for(value)
+            serialized[PARAMETER_NAME] = cls.external_id_for(value)
         return serialized
 
     @classmethod
@@ -196,9 +196,9 @@ class ProcessInstancePublicIdService:
         return process_instance_id
 
 
-def public_process_instance_id(process_instance_id: int | None) -> int | str | None:
-    """Short form of ProcessInstancePublicIdService.public_id_for, for messages."""
-    return ProcessInstancePublicIdService.public_id_for(process_instance_id)
+def external_process_instance_id(process_instance_id: int | None) -> int | str | None:
+    """Short form of ProcessInstanceExternalIdService.external_id_for, for messages."""
+    return ProcessInstanceExternalIdService.external_id_for(process_instance_id)
 
 
 def _assert_instance_belongs_to_model(process_instance_id: int, modified_process_model_identifier: str, value: Any) -> None:
@@ -218,8 +218,8 @@ def _wrap_with_process_instance_id_resolution(function: Callable) -> Callable:
     def wrapper(*args: Any, **kwargs: Any) -> Any:
         value = kwargs.get(PARAMETER_NAME)
         if value is not None:
-            kwargs[PARAMETER_NAME] = ProcessInstancePublicIdService.internal_id(value)
-            if ProcessInstancePublicIdService.enabled() and MODEL_PARAMETER_NAME in kwargs:
+            kwargs[PARAMETER_NAME] = ProcessInstanceExternalIdService.internal_id(value)
+            if ProcessInstanceExternalIdService.enabled() and MODEL_PARAMETER_NAME in kwargs:
                 _assert_instance_belongs_to_model(kwargs[PARAMETER_NAME], kwargs[MODEL_PARAMETER_NAME], value)
         return function(*args, **kwargs)
 

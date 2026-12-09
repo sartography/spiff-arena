@@ -8,7 +8,7 @@ from spiffworkflow_backend.helpers.public_api_urls import build_public_api_v1_ur
 from spiffworkflow_backend.models.process_model import ProcessModelInfo
 from spiffworkflow_backend.models.script_attributes_context import ScriptAttributesContext
 from spiffworkflow_backend.scripts.script import Script
-from spiffworkflow_backend.services.process_instance_public_id_service import ProcessInstancePublicIdService
+from spiffworkflow_backend.services.process_instance_external_id_service import ProcessInstanceExternalIdService
 
 
 class MarkdownFileDownloadLink(Script):
@@ -46,11 +46,11 @@ class MarkdownFileDownloadLink(Script):
         if process_instance_id is None:
             raise self.get_proces_instance_id_is_missing_error("markdown_file_download_link")
         backend_url = current_app.config["SPIFFWORKFLOW_BACKEND_URL"]
-        public_process_instance_id = (
-            script_attributes_context.public_process_instance_id
-            or ProcessInstancePublicIdService.public_id_for_url(process_instance_id)
+        external_process_instance_id = (
+            script_attributes_context.external_process_instance_id
+            or ProcessInstanceExternalIdService.external_id_for_url(process_instance_id)
         )
-        endpoint = f"process-data-file-download/{modified_process_model_identifier}/{public_process_instance_id}/{digest}"
+        endpoint = f"process-data-file-download/{modified_process_model_identifier}/{external_process_instance_id}/{digest}"
 
         url = build_public_api_v1_url(backend_url, endpoint)
         link = f"[{label}]({url})"

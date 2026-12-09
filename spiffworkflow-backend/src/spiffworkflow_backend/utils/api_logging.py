@@ -16,7 +16,7 @@ from flask import request
 
 from spiffworkflow_backend.models.api_log_model import APILogModel
 from spiffworkflow_backend.models.db import db
-from spiffworkflow_backend.services.process_instance_public_id_service import ProcessInstancePublicIdService
+from spiffworkflow_backend.services.process_instance_external_id_service import ProcessInstanceExternalIdService
 
 logger = logging.getLogger(__name__)
 
@@ -102,7 +102,7 @@ def _extract_request_context() -> dict[str, Any]:
 def _numeric_process_instance_id(value: Any) -> int | None:
     # never let logging fail the request it logs
     try:
-        return ProcessInstancePublicIdService.internal_id(value)
+        return ProcessInstanceExternalIdService.internal_id(value)
     except Exception:
         return None
 

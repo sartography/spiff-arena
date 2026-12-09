@@ -43,7 +43,7 @@ from spiffworkflow_backend.services.authorization_service import AuthorizationSe
 from spiffworkflow_backend.services.form_schema_service import FormSchemaService
 from spiffworkflow_backend.services.jinja_service import JinjaService
 from spiffworkflow_backend.services.model_sources import ModelSources
-from spiffworkflow_backend.services.process_instance_public_id_service import public_process_instance_id
+from spiffworkflow_backend.services.process_instance_external_id_service import external_process_instance_id
 from spiffworkflow_backend.services.process_instance_queue_service import ProcessInstanceQueueService
 from spiffworkflow_backend.services.process_instance_runtime import ProcessInstanceRuntime
 from spiffworkflow_backend.services.process_instance_service import ProcessInstanceService
@@ -154,7 +154,7 @@ def _get_data_object_from_bpmn_process(
             error_code="bpmn_process_data_not_found",
             message=(
                 f"Cannot find a bpmn process data with guid '{bpmn_process_guid}' "
-                f"for process instance {process_instance.public_id}"
+                f"for process instance {process_instance.external_id}"
             ),
             status_code=404,
         )
@@ -179,7 +179,7 @@ def _process_data_fetcher(
         raise ApiError(
             error_code="bpmn_process_not_found",
             message=(
-                f"Cannot find a bpmn process with guid '{bpmn_process_guid}' for process instance {process_instance.public_id}"
+                f"Cannot find a bpmn process with guid '{bpmn_process_guid}' for process instance {process_instance.external_id}"
             ),
             status_code=404,
         )
@@ -222,7 +222,7 @@ def _process_data_fetcher(
             error_code="data_object_not_found",
             message=(
                 f"Cannot find a data object with identifier '{process_data_identifier}' for bpmn process"
-                f" '{bpmn_process.bpmn_process_definition.bpmn_identifier}' in process instance {process_instance.public_id}"
+                f" '{bpmn_process.bpmn_process_definition.bpmn_identifier}' in process instance {process_instance.external_id}"
             ),
             status_code=404,
         )
@@ -328,7 +328,7 @@ def _find_process_instance_by_id_or_raise(
     if process_instance is None:
         raise ApiError(
             error_code="process_instance_cannot_be_found",
-            message=f"Process instance cannot be found: {public_process_instance_id(process_instance_id)}",
+            message=f"Process instance cannot be found: {external_process_instance_id(process_instance_id)}",
             status_code=400,
         )
     return process_instance  # type: ignore
@@ -383,7 +383,7 @@ def _find_process_instance_for_me_or_raise(
             error_code="process_instance_cannot_be_found",
             message=(
                 "Process instance with id "
-                f"{public_process_instance_id(process_instance_id)} cannot be found that is associated with you."
+                f"{external_process_instance_id(process_instance_id)} cannot be found that is associated with you."
             ),
             status_code=400,
         )
@@ -393,9 +393,9 @@ def _find_process_instance_for_me_or_raise(
             process_instance.process_model_identifier
         )
         api_path_prefix = current_app.config["SPIFFWORKFLOW_BACKEND_API_PATH_PREFIX"]
-        # the client gets this path back in actions, so it uses the public id
+        # the client gets this path back in actions, so it uses the external id
         target_uri = (
-            f"{api_path_prefix}/process-instances/for-me/{modified_process_model_identifier}/{process_instance.public_id}"
+            f"{api_path_prefix}/process-instances/for-me/{modified_process_model_identifier}/{process_instance.external_id}"
         )
         has_permission = AuthorizationService.user_has_permission(
             user=g.user,
@@ -447,7 +447,7 @@ def _task_submit_shared(
         raise ApiError(
             error_code="process_instance_not_runnable",
             message=(
-                f"Process Instance ({process_instance.public_id}) has status "
+                f"Process Instance ({process_instance.external_id}) has status "
                 f"{process_instance.status} which does not allow tasks to be submitted."
             ),
             status_code=400,
@@ -532,7 +532,7 @@ def _task_submit_shared(
     return {
         "ok": True,
         "process_model_identifier": process_instance.process_model_identifier,
-        "process_instance_id": process_instance.public_id,
+        "process_instance_id": process_instance.external_id,
     }
 
 
@@ -556,7 +556,7 @@ def _find_human_task_or_raise(
             error_code="no_human_task",
             message=(
                 f"Cannot find a task to complete for task id '{task_guid}' and process "
-                f"instance {public_process_instance_id(process_instance_id)}."
+                f"instance {external_process_instance_id(process_instance_id)}."
             ),
             status_code=500,
         )
@@ -573,7 +573,7 @@ def _get_task_model_from_guid_or_raise(task_guid: str, process_instance_id: int 
             error_code="task_not_found",
             message=(
                 f"Cannot find a task with guid '{task_guid}' for process instance "
-                f"'{public_process_instance_id(process_instance_id)}'"
+                f"'{external_process_instance_id(process_instance_id)}'"
             ),
             status_code=400,
         )
@@ -652,7 +652,7 @@ def _get_task_model_for_request(
                 raise ApiError(
                     error_code="missing_form_file",
                     message=(
-                        f"Cannot find a form file for process_instance_id: {process_instance.public_id}, task_guid: {task_guid}"
+                        f"Cannot find a form file for process_instance_id: {process_instance.external_id}, task_guid: {task_guid}"
                     ),
                     status_code=400,
                 )

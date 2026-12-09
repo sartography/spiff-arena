@@ -28,8 +28,8 @@ from spiffworkflow_backend.routes.user_blueprint import user_blueprint
 from spiffworkflow_backend.services.app_extensions import init_app_extensions
 from spiffworkflow_backend.services.monitoring_service import configure_sentry
 from spiffworkflow_backend.services.monitoring_service import setup_prometheus_metrics
-from spiffworkflow_backend.services.process_instance_public_id_service import ProcessInstancePublicIdService
-from spiffworkflow_backend.services.process_instance_public_id_service import resolve_handler
+from spiffworkflow_backend.services.process_instance_external_id_service import ProcessInstanceExternalIdService
+from spiffworkflow_backend.services.process_instance_external_id_service import resolve_handler
 from spiffworkflow_backend.utils.api_logging import setup_deferred_logging
 from spiffworkflow_backend.utils.api_logging import setup_global_api_logging
 
@@ -43,7 +43,7 @@ from spiffworkflow_backend.utils.api_logging import setup_global_api_logging
 class MyJSONEncoder(DefaultJSONProvider):
     def default(self, obj: Any) -> Any:
         # models, dataclasses and rows that carry a process_instance_id show the public one
-        return ProcessInstancePublicIdService.replace_id_in_serialized_object(self._serialize(obj))
+        return ProcessInstanceExternalIdService.replace_id_in_serialized_object(self._serialize(obj))
 
     def _serialize(self, obj: Any) -> Any:
         if hasattr(obj, "serialized"):

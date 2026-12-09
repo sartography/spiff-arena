@@ -14,7 +14,7 @@ from spiffworkflow_backend.models.message_model import MessageCorrelationPropert
 from spiffworkflow_backend.models.message_model import MessageModel
 from spiffworkflow_backend.models.process_instance import ProcessInstanceModel
 from spiffworkflow_backend.services.message_service import MessageService
-from spiffworkflow_backend.services.process_instance_public_id_service import ProcessInstancePublicIdService
+from spiffworkflow_backend.services.process_instance_external_id_service import ProcessInstanceExternalIdService
 from spiffworkflow_backend.services.upsearch_service import UpsearchService
 from spiffworkflow_backend.utils.api_logging import log_api_interaction
 
@@ -212,7 +212,7 @@ def _get_message_models(messages: list[MessageModel]) -> flask.wrappers.Response
 
 
 def _create_message_instance_response(message_instances: QueryPagination) -> flask.Response:
-    ProcessInstancePublicIdService.prefetch_public_ids(row[0].process_instance_id for row in message_instances.items)
+    ProcessInstanceExternalIdService.prefetch_external_ids(row[0].process_instance_id for row in message_instances.items)
     response_json = {
         "results": message_instances.items,
         "pagination": {
