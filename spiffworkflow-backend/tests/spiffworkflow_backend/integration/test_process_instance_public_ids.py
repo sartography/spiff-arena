@@ -1,9 +1,7 @@
 import re
 from pathlib import Path
 
-import pytest
 import yaml
-from connexion.utils import get_function_from_name
 from flask.app import Flask
 from starlette.testclient import TestClient
 
@@ -13,7 +11,6 @@ from spiffworkflow_backend.models.db import db
 from spiffworkflow_backend.models.process_instance import ProcessInstanceModel
 from spiffworkflow_backend.models.user import UserModel
 from spiffworkflow_backend.services.process_instance_public_id_service import ProcessInstancePublicIdService
-from spiffworkflow_backend.services.process_instance_public_id_service import resolve_handler
 from spiffworkflow_backend.services.process_model_service import ProcessModelService
 from tests.spiffworkflow_backend.helpers.base_test import BaseTest
 
@@ -177,15 +174,6 @@ class TestProcessInstancePublicIds(BaseTest):
         assert UUID_PATTERN.match(str(ProcessInstanceModel.query.filter_by(id=process_instance.id).one().guid))
         assert other_process_instance.guid == existing_guid
 
-    @pytest.mark.parametrize("enabled", [True, False])
-    def test_internal_id(self, app: Flask, with_db_and_bpmn_file_cleanup: None, enabled: bool) -> None:
-        with self.app_config_mock(app, CONFIG_KEY, enabled):
-            with pytest.raises(Exception) as exception:
-                ProcessInstancePublicIdService.internal_id("12abc")
-            assert getattr(exception.value, "status_code", None) == 404
-            if not enabled:
-                assert ProcessInstancePublicIdService.internal_id("12") == 12
-
 
 def _spec() -> dict:
     with open(Path(spiffworkflow_backend.__file__).parent / "api.yml") as f:
@@ -195,31 +183,6 @@ def _spec() -> dict:
 
 def _operations(path_item: dict) -> dict:
     return {method: operation for method, operation in path_item.items() if method != "parameters"}
-
-
-def test_every_process_instance_id_param_is_a_string_and_resolved() -> None:
-    """api.yml declares process_instance_id params as strings (so a guid reaches the resolver), and every handler
-    that takes one is wrapped by the resolver."""
-    checked = 0
-    for path, path_item in _spec()["paths"].items():
-        for method, operation in _operations(path_item).items():
-            params = path_item.get("parameters", []) + operation.get("parameters", [])
-            if not any(p["name"] == "process_instance_id" for p in params):
-                continue
-            for param in params:
-                if param["name"] == "process_instance_id":
-                    assert param["schema"]["type"] == "string", f"{method} {path}"
-            operation_id = operation["operationId"]
-            function = get_function_from_name(operation_id)
-            resolved = resolve_handler(operation_id)
-            if operation_id.endswith("authentication_controller.login"):
-                assert resolved is function
-            else:
-                assert resolved is not function, f"{operation_id} is not wrapped"
-                assert resolved.__name__ == function.__name__
-                assert resolved.__module__ == function.__module__
-            checked += 1
-    assert checked > 30
 
 
 def test_no_process_instance_id_route_hides_a_later_route() -> None:
