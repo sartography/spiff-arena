@@ -1,8 +1,10 @@
 import re
 from pathlib import Path
+from unittest.mock import patch
 
 import yaml
 from flask.app import Flask
+from sqlalchemy.exc import OperationalError
 from starlette.testclient import TestClient
 
 import spiffworkflow_backend
@@ -11,6 +13,7 @@ from spiffworkflow_backend.models.process_instance import HIDE_NUMERIC_IDS_CONFI
 from spiffworkflow_backend.models.process_instance import ProcessInstanceModel
 from spiffworkflow_backend.models.user import UserModel
 from spiffworkflow_backend.services.process_instance_external_id_service import ProcessInstanceExternalIdService
+from spiffworkflow_backend.services.process_instance_external_id_service import external_process_instance_id
 from spiffworkflow_backend.services.process_model_service import ProcessModelService
 from tests.spiffworkflow_backend.helpers.base_test import BaseTest
 
@@ -122,6 +125,21 @@ class TestProcessInstanceExternalIds(BaseTest):
         assert len(results) == 1
         assert results[0]["id"] == process_instance.guid
         assert results[0]["task_title"] is not None or results[0]["task_name"] is not None
+
+    def test_resolved_guid_is_reused_without_a_query(
+        self,
+        app: Flask,
+        client: TestClient,
+        with_db_and_bpmn_file_cleanup: None,
+        with_super_admin_user: UserModel,
+    ) -> None:
+        # error messages name the instance after a database error, so they must not need another query
+        _, process_instance = self._start_manual_task_instance(client, with_super_admin_user)
+        guid = process_instance.guid
+        with self.app_config_mock(app, CONFIG_KEY, True), app.test_request_context():
+            process_instance_id = ProcessInstanceExternalIdService.internal_id(guid)
+            with patch.object(db.session, "execute", side_effect=OperationalError("select", {}, Exception("db down"))):
+                assert external_process_instance_id(process_instance_id) == guid
 
     def test_disabled_keeps_numeric_ids(
         self,

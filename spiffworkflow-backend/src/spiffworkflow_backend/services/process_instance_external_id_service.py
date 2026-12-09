@@ -191,6 +191,9 @@ class ProcessInstanceExternalIdService:
         ).scalar_one_or_none()
         if process_instance_id is None:
             raise _not_found(value)
+        # later lookups in this request, such as error messages, then need no query
+        if has_request_context():  # type: ignore[no-untyped-call]
+            g.setdefault("external_process_instance_ids", {})[process_instance_id] = value
         return process_instance_id
 
 
