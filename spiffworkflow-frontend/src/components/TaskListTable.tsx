@@ -42,6 +42,8 @@ type OwnProps = {
   hideIfNoTasks?: boolean;
   paginationClassName?: string;
   paginationQueryParamPrefix?: string;
+  // Change it to load the tasks again. The shown tasks stay until the new ones arrive.
+  refreshKey?: number;
   shouldPaginateTable?: boolean;
   showActionsColumn?: boolean;
   showCompletedBy?: boolean;
@@ -68,6 +70,7 @@ export default function TaskListTable({
   hideIfNoTasks = false,
   paginationClassName,
   paginationQueryParamPrefix,
+  refreshKey,
   shouldPaginateTable = true,
   showActionsColumn = true,
   showCompletedBy = false,
@@ -140,6 +143,7 @@ export default function TaskListTable({
     autoReload,
     defaultPerPage,
     paginationQueryParamPrefix,
+    refreshKey,
     searchParams,
   ]);
 

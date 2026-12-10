@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import {
   useParams,
@@ -55,6 +55,10 @@ export default function ProcessInstanceShow({ variant }: OwnProps) {
   const [tasksCallHadError, setTasksCallHadError] = useState<boolean>(false);
   // Bumped to make the "tasks I can complete" table load again.
   const [taskListRefreshKey, setTaskListRefreshKey] = useState<number>(0);
+  // Each fetch takes the next number, and only the latest one may set state,
+  // so an older response that arrives late does not overwrite newer data.
+  const tasksRequestRef = useRef<number>(0);
+  const processInstanceRequestRef = useRef<number>(0);
   const [taskToTimeTravelTo, setTaskToTimeTravelTo] =
     useState<BasicTask | null>(null);
 
@@ -193,11 +197,19 @@ export default function ProcessInstanceShow({ variant }: OwnProps) {
   }, []);
 
   const getActionableTaskList = useCallback(() => {
+    tasksRequestRef.current += 1;
+    const requestNumber = tasksRequestRef.current;
     const processTaskFailure = (result: any) => {
+      if (requestNumber !== tasksRequestRef.current) {
+        return;
+      }
       setTasksCallHadError(true);
       handleAddErrorInUseEffect(result);
     };
     const processTasksSuccess = (results: BasicTask[]) => {
+      if (requestNumber !== tasksRequestRef.current) {
+        return;
+      }
       if (params.to_task_guid) {
         const matchingTask = results.find(
           (task: BasicTask) => task.guid === params.to_task_guid,
@@ -237,6 +249,8 @@ export default function ProcessInstanceShow({ variant }: OwnProps) {
   ]);
 
   const getProcessInstance = useCallback(() => {
+    processInstanceRequestRef.current += 1;
+    const requestNumber = processInstanceRequestRef.current;
     let queryParams = '';
     if (processIdentifier) {
       queryParams = `?process_identifier=${processIdentifier}`;
@@ -248,7 +262,9 @@ export default function ProcessInstanceShow({ variant }: OwnProps) {
     HttpService.makeCallToBackend({
       path: `${apiPath}/${modifiedProcessModelId}/${params.process_instance_id}${queryParams}`,
       successCallback: (p: ProcessInstance) => {
-        setProcessInstance(p);
+        if (requestNumber === processInstanceRequestRef.current) {
+          setProcessInstance(p);
+        }
       },
     });
   }, [
@@ -730,7 +746,7 @@ export default function ProcessInstanceShow({ variant }: OwnProps) {
         <ProcessInstanceCurrentTaskInfo processInstance={processInstance} />
         <br />
         <TaskListTable
-          key={taskListRefreshKey}
+          refreshKey={taskListRefreshKey}
           apiPath="/tasks"
           additionalParams={`process_instance_id=${processInstance.id}`}
           tableTitle={t('tasks_i_can_complete')}

@@ -3,8 +3,7 @@
  */
 
 import { ReactElement } from 'react';
-import { createRoot } from 'react-dom/client';
-import { flushSync } from 'react-dom';
+import { renderToStaticMarkup } from 'react-dom/server';
 
 /**
  * Extract BPMN process identifiers from a root element
@@ -57,21 +56,13 @@ const getChildProcessesFromModdleElement = (
 };
 
 /**
- * Convert React SVG element to HTML string for overlays
- * Uses createRoot and flushSync to render React component to DOM
+ * Convert React SVG element to HTML string for overlays.
+ * Static rendering works anywhere, including inside a useEffect, where a
+ * nested root cannot be flushed synchronously and would give an empty string.
  */
 export const convertSvgElementToHtmlString = (
   svgElement: ReactElement,
-): string => {
-  const div = document.createElement('div');
-  const root = createRoot(div);
-  flushSync(() => {
-    root.render(svgElement);
-  });
-  const html = div.innerHTML;
-  root.unmount();
-  return html;
-};
+): string => renderToStaticMarkup(svgElement);
 
 /**
  * Generate random ID for diagram elements
