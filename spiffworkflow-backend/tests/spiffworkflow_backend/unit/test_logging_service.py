@@ -361,7 +361,7 @@ def test_spiff_engine_records_go_to_analytics_and_only_their_warnings_to_output(
     monkeypatch: pytest.MonkeyPatch, analytics_enabled: bool
 ) -> None:
     output = setup_isolated_logging(monkeypatch, analytics_enabled=analytics_enabled)
-    task_extras = {"task_type": "UserTask", "state": "COMPLETED", "task_spec": "Activity_One"}
+    task_extras = {"task_type": "UserTask", "state": "COMPLETED", "task_spec": "Activity_One", "call_path": "Call_One"}
     logging.getLogger("spiff.task").debug("State set to COMPLETED", extra=task_extras)
     logging.getLogger("spiff.task").info("State changed to COMPLETED", extra=task_extras)
     logging.getLogger("spiff.workflow").warning("engine warning")
@@ -373,6 +373,7 @@ def test_spiff_engine_records_go_to_analytics_and_only_their_warnings_to_output(
             ("spiff.workflow", "engine warning"),
         ]
         assert output.analytics[0]["data"]["task_spec"] == "Activity_One"
+        assert output.analytics[0]["data"]["call_path"] == "Call_One"
     else:
         assert output.analytics == []
 

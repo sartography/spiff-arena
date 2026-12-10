@@ -234,6 +234,7 @@ class SpiffLogHandler(SocketHandler):
                     "last_state_change",
                     "elapsed",
                     "parent",
+                    "call_path",
                 ]
             elif record.name == "spiff.workflow":
                 properties = ["workflow_spec", "completed", "success", "parent_task_id", "root"]
