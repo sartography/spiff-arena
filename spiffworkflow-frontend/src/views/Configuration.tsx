@@ -7,6 +7,7 @@ import SecretList from './SecretList';
 import SecretNew from './SecretNew';
 import SecretShow from './SecretShow';
 import AuthenticationList from './AuthenticationList';
+import ProcessModelScheduleList from './ProcessModelScheduleList';
 import { useUriListForPermissions } from '../hooks/UriListForPermissions';
 import { PermissionsToCheck } from '../interfaces';
 import { usePermissionFetcher } from '../hooks/PermissionService';
@@ -29,6 +30,7 @@ export default function Configuration({ extensionUxElements }: OwnProps) {
   const permissionRequestData: PermissionsToCheck = {
     [targetUris.authenticationListPath]: ['GET'],
     [targetUris.secretListPath]: ['GET'],
+    [targetUris.processModelScheduleListPath]: ['GET'],
   };
   const { ability, permissionsLoaded } = usePermissionFetcher(
     permissionRequestData,
@@ -41,6 +43,10 @@ export default function Configuration({ extensionUxElements }: OwnProps) {
       location.pathname.match(/^\/(newui\/)?configuration\/authentications\b/)
     ) {
       newSelectedTabIndex = 1;
+    } else if (
+      location.pathname.match(/^\/(newui\/)?configuration\/schedules\b/)
+    ) {
+      newSelectedTabIndex = 2;
     }
     setSelectedTabIndex(newSelectedTabIndex);
   }, [location, t]);
@@ -62,7 +68,7 @@ export default function Configuration({ extensionUxElements }: OwnProps) {
     pagesToCheck.forEach((pageToCheck: string) => {
       const pageToCheckNavItem = `/configuration/extension${pageToCheck}`;
       if (pageToCheckNavItem === location.pathname) {
-        setSelectedTabIndex(uxElementIndex + 2);
+        setSelectedTabIndex(uxElementIndex + 3);
       }
     });
     return (
@@ -93,6 +99,16 @@ export default function Configuration({ extensionUxElements }: OwnProps) {
             onClick={() => navigate('/configuration/authentications')}
           />
         </Can>
+        <Can
+          I="GET"
+          a={targetUris.processModelScheduleListPath}
+          ability={ability}
+        >
+          <Tab
+            label={t('schedules')}
+            onClick={() => navigate('/configuration/schedules')}
+          />
+        </Can>
         <ExtensionUxElementForDisplay
           displayLocation="configuration_tab_item"
           elementCallback={configurationExtensionTab}
@@ -106,6 +122,7 @@ export default function Configuration({ extensionUxElements }: OwnProps) {
         <Route path="secrets/new" element={<SecretNew />} />
         <Route path="secrets/:secret_identifier" element={<SecretShow />} />
         <Route path="authentications" element={<AuthenticationList />} />
+        <Route path="schedules" element={<ProcessModelScheduleList />} />
         <Route
           path="extension/:page_identifier"
           element={<Extension displayErrors={false} />}

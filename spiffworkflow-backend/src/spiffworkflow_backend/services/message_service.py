@@ -964,12 +964,6 @@ class MessageService:
             receiving_process_instance.process_model_identifier,
             specs=specs,
         )
-        cycle_count, _, duration_in_seconds = ProcessInstanceService.next_start_event_configuration(receiving_process_instance)
-        ProcessInstanceService.register_process_model_cycles(
-            receiving_process_instance.process_model_identifier,
-            cycle_count,
-            duration_in_seconds,
-        )
 
     @classmethod
     @contextlib.contextmanager

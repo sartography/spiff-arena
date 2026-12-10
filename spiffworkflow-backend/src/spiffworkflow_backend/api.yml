@@ -3050,6 +3050,20 @@ paths:
         "400":
           description: No task is waiting for the signal. error_code is signal_not_accepted.
 
+  /process-model-schedules:
+    get:
+      tags:
+        - Process Models
+      operationId: spiffworkflow_backend.routes.process_model_schedules_controller.process_model_schedule_list
+      summary: The process models that cycle timer start events schedule, with their next run, soonest first.
+      responses:
+        "200":
+          description: The schedules
+          content:
+            application/json:
+              schema:
+                type: object
+
   /message-models:
     get:
       tags:

@@ -418,6 +418,20 @@ export interface AuthenticationParam {
   required: boolean;
 }
 
+export interface ProcessModelSchedule {
+  process_model_identifier: string;
+  process_model_display_name: string | null;
+  bpmn_timer_expression: string | null;
+  max_runs: number | null;
+  interval_in_seconds: number;
+  next_run_at_in_seconds: number | null;
+  last_process_instance: {
+    id: number;
+    status: string;
+    start_in_seconds: number | null;
+  } | null;
+}
+
 export interface AuthenticationItem {
   id: string;
   parameters: AuthenticationParam[];

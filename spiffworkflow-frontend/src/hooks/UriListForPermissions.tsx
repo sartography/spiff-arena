@@ -37,6 +37,7 @@ export const useUriListForPermissions = () => {
       processModelCreatePath: `/v1.0/process-models/${params.process_group_id}`,
       processModelFileCreatePath: `/v1.0/process-models/${params.process_model_id}/files`,
       processModelFileShowPath: `/v1.0/process-models/${params.process_model_id}/files/${params.file_name}`,
+      processModelScheduleListPath: '/v1.0/process-model-schedules',
       processModelPublishPath: `/v1.0/process-model-publish/${params.process_model_id}`,
       processModelShowPath: `/v1.0/process-models/${params.process_model_id}`,
       processModelTestsPath: `/v1.0/process-model-tests/run/${params.process_model_id}`,

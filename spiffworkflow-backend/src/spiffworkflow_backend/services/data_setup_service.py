@@ -15,6 +15,7 @@ from spiffworkflow_backend.models.process_model import ProcessModelInfo
 from spiffworkflow_backend.models.reference_cache import ReferenceCacheModel
 from spiffworkflow_backend.services.file_system_service import FileSystemService
 from spiffworkflow_backend.services.message_definition_service import MessageDefinitionService
+from spiffworkflow_backend.services.process_model_schedule_service import ProcessModelScheduleService
 from spiffworkflow_backend.services.process_model_service import ProcessModelService
 from spiffworkflow_backend.services.reference_cache_service import ReferenceCacheService
 from spiffworkflow_backend.services.spec_file_service import SpecFileService
@@ -82,7 +83,10 @@ class DataSetupService:
         MessageDefinitionService.save_all_message_models(all_message_models, usage_map)
         db.session.commit()
 
+        # Models whose files did not parse keep their schedules until they parse again.
+        unparsed = [failure[0] for failure in failing_process_models]
         cls._update_process_model_caches_for_references(references, failing_process_models)
+        cls._sync_process_model_schedules(references, failing_process_models, unparsed)
         current_app.logger.info(
             f"Refreshed process model caches: {process_model_count} process models, {len(references)} references,"
             f" {len(failing_process_models)} failures, in {time.monotonic() - started_at:.1f}s"
@@ -103,6 +107,10 @@ class DataSetupService:
             cls._update_process_model_caches_for_references(references, failing_process_models)
             if not model_failures:
                 cls._update_message_usage_for_process_model(process_model_id, references)
+                expressions, schedule_failures = ProcessModelScheduleService.cycle_expressions_by_process_model(references)
+                expressions.setdefault(process_model_id, None)
+                failing_process_models.extend(schedule_failures)
+                failing_process_models.extend(ProcessModelScheduleService.sync_process_model_schedules(expressions))
         except Exception as ex:
             failing_process_models.append((process_model_id, str(ex)))
 
@@ -362,6 +370,22 @@ class DataSetupService:
             )
 
         return references, failing_process_models
+
+    @classmethod
+    def _sync_process_model_schedules(cls, references: list, failing_process_models: list, unparsed: list[str]) -> None:
+        expressions, schedule_failures = ProcessModelScheduleService.cycle_expressions_by_process_model(references)
+        failing_process_models.extend(schedule_failures)
+        try:
+            failing_process_models.extend(
+                ProcessModelScheduleService.sync_process_model_schedules(
+                    expressions,
+                    remove_others=True,
+                    unparsed=unparsed,
+                )
+            )
+        except Exception as ex:
+            db.session.rollback()
+            failing_process_models.append(("process model schedules", repr(ex)))
 
     @classmethod
     def _update_process_model_caches_for_references(cls, references: list, failing_process_models: list) -> None:

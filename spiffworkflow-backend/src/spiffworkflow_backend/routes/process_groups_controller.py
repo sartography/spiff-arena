@@ -18,6 +18,7 @@ from spiffworkflow_backend.services.authorization_service import AuthorizationSe
 from spiffworkflow_backend.services.git_service import GitService
 from spiffworkflow_backend.services.message_definition_service import MessageDefinitionConflictError
 from spiffworkflow_backend.services.message_definition_service import MessageDefinitionService
+from spiffworkflow_backend.services.process_model_schedule_service import ProcessModelScheduleService
 from spiffworkflow_backend.services.process_model_service import ProcessModelService
 from spiffworkflow_backend.services.process_model_service import ProcessModelWithInstancesNotDeletableError
 from spiffworkflow_backend.services.spec_file_service import SpecFileService
@@ -170,6 +171,7 @@ def process_group_show(
 def process_group_move(modified_process_group_identifier: str, new_location: str) -> flask.wrappers.Response:
     original_process_group_id = ProcessModelInfo.unmodify_process_identifier_from_path_param(modified_process_group_identifier)
     new_process_group = ProcessModelService.process_group_move(original_process_group_id, new_location)
+    ProcessModelScheduleService.move_schedules(original_process_group_id, new_process_group.id)
     GitService.commit_on_save(
         f"User: {g.user.username} moved process group {original_process_group_id} to {new_process_group.id}"
     )

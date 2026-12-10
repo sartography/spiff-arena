@@ -1,4 +1,6 @@
 import time
+from datetime import datetime
+from datetime import timezone
 
 import flask
 from flask import current_app
@@ -11,18 +13,24 @@ from spiffworkflow_backend.background_processing.celery_tasks.process_instance_t
 from spiffworkflow_backend.background_processing.celery_tasks.process_instance_task_producer import (
     queue_process_instance_if_appropriate,
 )
+from spiffworkflow_backend.exceptions.process_entity_not_found_error import ProcessEntityNotFoundError
 from spiffworkflow_backend.models.db import db
 from spiffworkflow_backend.models.future_task import FutureTaskModel
 from spiffworkflow_backend.models.process_instance import ProcessInstanceModel
 from spiffworkflow_backend.models.process_instance import ProcessInstanceStatus
 from spiffworkflow_backend.models.process_instance_event import ProcessInstanceEventModel
 from spiffworkflow_backend.models.process_instance_event import ProcessInstanceEventType
+from spiffworkflow_backend.models.process_model_schedule import ProcessModelScheduleModel
 from spiffworkflow_backend.models.task import TaskModel
 from spiffworkflow_backend.services.error_handling_service import ErrorHandlingService
 from spiffworkflow_backend.services.message_service import MessageService
 from spiffworkflow_backend.services.process_instance_event_service import ProcessInstanceEventService
 from spiffworkflow_backend.services.process_instance_lock_service import ProcessInstanceLockService
 from spiffworkflow_backend.services.process_instance_service import ProcessInstanceService
+from spiffworkflow_backend.services.process_model_schedule_service import UNFINISHED_STATUSES
+from spiffworkflow_backend.services.process_model_schedule_service import ProcessModelScheduleService
+from spiffworkflow_backend.services.process_model_service import ProcessModelService
+from spiffworkflow_backend.services.user_service import UserService
 
 # A process instance whose lock goes stale this many times within the window is put into error.
 MAX_STALE_LOCK_STRIKES = 3
@@ -68,6 +76,60 @@ class BackgroundProcessingService:
         with self.app.app_context():
             ProcessInstanceLockService.set_thread_local_locking_context("bg:messages")
             MessageService.correlate_all_message_instances(execution_mode="synchronous")
+
+    def start_scheduled_process_model_runs(self) -> None:
+        """Start the runs of process models whose cycle timer start events are due."""
+        with self.app.app_context():
+            self.__class__.do_start_scheduled_process_model_runs()
+
+    @classmethod
+    def do_start_scheduled_process_model_runs(cls) -> None:
+        now = round(time.time())
+        due = (
+            ProcessModelScheduleModel.query.filter(ProcessModelScheduleModel.next_run_at_in_seconds <= now)  # type: ignore
+            .order_by(ProcessModelScheduleModel.next_run_at_in_seconds)
+            .with_for_update(skip_locked=True)
+            .all()
+        )
+        for schedule in due:
+            try:
+                cls._start_scheduled_process_model_run(schedule)
+            except Exception:
+                # A model that cannot start, for example because its files no longer parse, misses this run time
+                # and does not hold up the other schedules.
+                current_app.logger.exception(f"Failed to start the scheduled run of '{schedule.process_model_identifier}'")
+                db.session.rollback()
+            # Run times that passed while this one waited, or while the backend was down, are skipped.
+            schedule.next_run_at_in_seconds = ProcessModelScheduleService.next_run_at(schedule, now + 1)
+            db.session.add(schedule)
+            db.session.commit()
+        db.session.commit()
+
+    @classmethod
+    def _start_scheduled_process_model_run(cls, schedule: ProcessModelScheduleModel) -> None:
+        identifier = schedule.process_model_identifier
+        run_at = datetime.fromtimestamp(schedule.next_run_at_in_seconds or 0, timezone.utc).isoformat()
+        unfinished = ProcessInstanceModel.query.filter(
+            ProcessInstanceModel.process_model_identifier == identifier,
+            ProcessInstanceModel.status.in_(UNFINISHED_STATUSES),  # type: ignore
+        ).first()
+        if unfinished is not None:
+            current_app.logger.info(
+                f"Skipping the scheduled run of '{identifier}' at {run_at}: process instance {unfinished.id} has not finished."
+            )
+            return
+        try:
+            process_model = ProcessModelService.get_process_model(identifier)
+        except ProcessEntityNotFoundError:
+            # The next full cache refresh removes the schedule.
+            current_app.logger.warning(
+                f"Skipping the scheduled run of '{identifier}' at {run_at}: the process model does not exist."
+            )
+            return
+        # Scheduled runs have the system user's permissions, which the permissions yaml grants.
+        user = UserService.find_or_create_system_user()
+        process_instance, _ = ProcessInstanceService.create_process_instance(process_model, user, start_configuration=(0, 0, 0))
+        current_app.logger.info(f"Started process instance {process_instance.id} of '{identifier}' for its run at {run_at}.")
 
     def remove_stale_locks(self) -> None:
         """If something has been locked for a certain amount of time it is probably stale so unlock it."""

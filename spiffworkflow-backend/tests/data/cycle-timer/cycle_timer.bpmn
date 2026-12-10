@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<bpmn:definitions xmlns:bpmn="http://www.omg.org/spec/BPMN/20100524/MODEL" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" id="Definitions_cycle_timer" targetNamespace="http://bpmn.io/schema/bpmn">
+  <bpmn:process id="cycle_timer" isExecutable="true">
+    <bpmn:startEvent id="StartEvent_hourly">
+      <bpmn:outgoing>Flow_start_to_script</bpmn:outgoing>
+      <bpmn:timerEventDefinition id="TimerEventDefinition_hourly">
+        <bpmn:timeCycle xsi:type="bpmn:tFormalExpression">"R/2020-01-01T00:00:00Z/PT1H"</bpmn:timeCycle>
+      </bpmn:timerEventDefinition>
+    </bpmn:startEvent>
+    <bpmn:sequenceFlow id="Flow_start_to_script" sourceRef="StartEvent_hourly" targetRef="Activity_set_version" />
+    <bpmn:scriptTask id="Activity_set_version" name="set version">
+      <bpmn:incoming>Flow_start_to_script</bpmn:incoming>
+      <bpmn:outgoing>Flow_script_to_end</bpmn:outgoing>
+      <bpmn:script>model_version = 1</bpmn:script>
+    </bpmn:scriptTask>
+    <bpmn:sequenceFlow id="Flow_script_to_end" sourceRef="Activity_set_version" targetRef="EndEvent_done" />
+    <bpmn:endEvent id="EndEvent_done">
+      <bpmn:incoming>Flow_script_to_end</bpmn:incoming>
+    </bpmn:endEvent>
+  </bpmn:process>
+</bpmn:definitions>

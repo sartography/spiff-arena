@@ -1,0 +1,402 @@
+import time
+from unittest.mock import Mock
+from unittest.mock import patch
+
+from flask.app import Flask
+from starlette.testclient import TestClient
+
+from spiffworkflow_backend.background_processing.background_processing_service import BackgroundProcessingService
+from spiffworkflow_backend.models.db import db
+from spiffworkflow_backend.models.process_instance import ProcessInstanceModel
+from spiffworkflow_backend.models.process_instance import ProcessInstanceStatus
+from spiffworkflow_backend.models.process_instance_queue import ProcessInstanceQueueModel
+from spiffworkflow_backend.models.process_model import ProcessModelInfo
+from spiffworkflow_backend.models.process_model_schedule import ProcessModelScheduleModel
+from spiffworkflow_backend.models.user import SPIFF_SYSTEM_USER
+from spiffworkflow_backend.models.user import UserModel
+from spiffworkflow_backend.services.authorization_service import AuthorizationService
+from spiffworkflow_backend.services.authorization_service import GroupPermissionsDict
+from spiffworkflow_backend.services.data_setup_service import DataSetupService
+from spiffworkflow_backend.services.file_system_service import FileSystemService
+from spiffworkflow_backend.services.process_instance_runtime import ProcessInstanceRuntime
+from spiffworkflow_backend.services.process_instance_service import ProcessInstanceService
+from spiffworkflow_backend.services.process_model_schedule_service import ProcessModelScheduleService
+from spiffworkflow_backend.services.user_service import UserService
+from tests.spiffworkflow_backend.helpers.base_test import BaseTest
+from tests.spiffworkflow_backend.helpers.test_data import load_test_spec
+
+HOUR = 3600
+# The fixture's timer: "R/2020-01-01T00:00:00Z/PT1H", so runs fall on the hour.
+FIXTURE_START = 1577836800
+
+
+def next_hour_after(now: int) -> int:
+    return FIXTURE_START + -(-(now - FIXTURE_START) // HOUR) * HOUR
+
+
+class TestProcessModelSchedules(BaseTest):
+    def test_the_cache_refresh_schedules_a_cycle_timer_on_its_own_run_times(
+        self, app: Flask, with_db_and_bpmn_file_cleanup: None
+    ) -> None:
+        process_model = self._load_cycle_model()
+
+        schedule = self._schedule(process_model)
+        assert schedule.bpmn_timer_expression == '"R/2020-01-01T00:00:00Z/PT1H"'
+        assert schedule.max_runs is None
+        assert schedule.interval_in_seconds == HOUR
+        assert schedule.next_run_at_in_seconds == next_hour_after(round(time.time()))
+
+    def test_a_due_run_starts_one_instance_and_skips_run_times_that_passed(
+        self, app: Flask, with_db_and_bpmn_file_cleanup: None
+    ) -> None:
+        process_model = self._load_cycle_model()
+        schedule = self._schedule(process_model)
+        now = round(time.time())
+        schedule.next_run_at_in_seconds = next_hour_after(now) - 3 * HOUR
+        db.session.commit()
+
+        BackgroundProcessingService.do_start_scheduled_process_model_runs()
+
+        (instance,) = self._instances(process_model)
+        assert instance.status == ProcessInstanceStatus.not_started.value
+        assert instance.process_initiator.username == SPIFF_SYSTEM_USER
+        queue_entry = ProcessInstanceQueueModel.query.filter_by(process_instance_id=instance.id).one()
+        assert queue_entry.run_at_in_seconds <= round(time.time())
+        assert self._schedule(process_model).next_run_at_in_seconds == next_hour_after(now + 1)
+
+        BackgroundProcessingService.do_start_scheduled_process_model_runs()
+        assert len(self._instances(process_model)) == 1
+
+    def test_a_run_time_is_skipped_while_an_earlier_run_has_not_finished(
+        self, app: Flask, with_db_and_bpmn_file_cleanup: None
+    ) -> None:
+        process_model = self._load_cycle_model()
+        self._make_due(process_model)
+        BackgroundProcessingService.do_start_scheduled_process_model_runs()
+        self._make_due(process_model)
+
+        BackgroundProcessingService.do_start_scheduled_process_model_runs()
+
+        assert len(self._instances(process_model)) == 1
+        next_run_at = self._schedule(process_model).next_run_at_in_seconds
+        assert next_run_at is not None and next_run_at > round(time.time())
+
+    def test_a_manual_start_runs_now_and_keeps_the_schedule(
+        self, app: Flask, with_db_and_bpmn_file_cleanup: None, with_super_admin_user: UserModel
+    ) -> None:
+        process_model = self._load_cycle_model()
+        next_run_at = self._schedule(process_model).next_run_at_in_seconds
+
+        instance = ProcessInstanceService.create_process_instance_from_process_model_identifier(
+            process_model.id, with_super_admin_user
+        )
+        ProcessInstanceService.create_process_instance_from_process_model_identifier(process_model.id, with_super_admin_user)
+
+        queue_entry = ProcessInstanceQueueModel.query.filter_by(process_instance_id=instance.id).one()
+        assert queue_entry.run_at_in_seconds <= round(time.time())
+        assert ProcessModelScheduleModel.query.count() == 1
+        schedule = self._schedule(process_model)
+        assert schedule.next_run_at_in_seconds == next_run_at
+
+        for queued in self._instances(process_model):
+            self._run(queued)
+        self._make_due(process_model)
+        BackgroundProcessingService.do_start_scheduled_process_model_runs()
+
+        # Scheduled runs are the system user's, whoever started the model by hand.
+        scheduled = self._instances(process_model)[-1]
+        assert scheduled.status == ProcessInstanceStatus.not_started.value
+        assert scheduled.process_initiator.username == SPIFF_SYSTEM_USER
+
+    def test_the_schedule_follows_changes_to_the_model_files(self, app: Flask, with_db_and_bpmn_file_cleanup: None) -> None:
+        process_model = self._load_cycle_model()
+        self._rewrite(process_model, '"R/2020-01-01T00:00:00Z/PT1H"', '"R3/2020-01-01T00:30:00Z/P1D"')
+        DataSetupService.refresh_single_process_model_cache(process_model.id)
+
+        schedule = self._schedule(process_model)
+        assert schedule.max_runs == 3
+        assert schedule.interval_in_seconds == 86400
+        # Its three runs were in January 2020.
+        assert schedule.next_run_at_in_seconds is None
+
+        bpmn_path = FileSystemService.full_path_to_process_model_file(process_model)
+        with open(bpmn_path) as file:
+            bpmn = file.read()
+        start = bpmn.index("<bpmn:timerEventDefinition")
+        end = bpmn.index("</bpmn:timerEventDefinition>") + len("</bpmn:timerEventDefinition>")
+        with open(bpmn_path, "w") as file:
+            file.write(bpmn[:start] + bpmn[end:])
+        DataSetupService.refresh_single_process_model_cache(process_model.id)
+
+        assert ProcessModelScheduleModel.query.count() == 0
+
+    def test_a_full_refresh_removes_the_schedules_of_models_that_are_gone(
+        self, app: Flask, with_db_and_bpmn_file_cleanup: None
+    ) -> None:
+        process_model = self._load_cycle_model()
+        db.session.add(
+            ProcessModelScheduleModel(
+                process_model_identifier="test_group/gone",
+                bpmn_timer_expression='"R/2020-01-01T00:00:00Z/PT1H"',
+                max_runs=None,
+                timer_start_at_in_seconds=FIXTURE_START,
+                interval_in_seconds=HOUR,
+                next_run_at_in_seconds=FIXTURE_START,
+            )
+        )
+        db.session.commit()
+
+        DataSetupService.refresh_process_model_caches()
+
+        assert [schedule.process_model_identifier for schedule in ProcessModelScheduleModel.query.all()] == [process_model.id]
+
+    def test_a_primary_process_in_two_files_is_not_scheduled(self, app: Flask, with_db_and_bpmn_file_cleanup: None) -> None:
+        process_model = self._load_cycle_model()
+        bpmn_path = FileSystemService.full_path_to_process_model_file(process_model)
+        with open(bpmn_path) as file:
+            bpmn = file.read()
+        with open(bpmn_path.replace("cycle_timer.bpmn", "copy_of_cycle_timer.bpmn"), "w") as file:
+            file.write(bpmn)
+
+        failures = DataSetupService.refresh_single_process_model_cache(process_model.id)
+
+        assert ProcessModelScheduleModel.query.count() == 0
+        assert (
+            process_model.id,
+            "Not scheduling its runs: its primary process is defined in more than one file"
+            " (copy_of_cycle_timer.bpmn, cycle_timer.bpmn)",
+        ) in failures
+
+        # A full refresh, as at boot, agrees.
+        DataSetupService.refresh_process_model_caches()
+        assert ProcessModelScheduleModel.query.count() == 0
+
+    def test_a_model_that_cannot_start_does_not_hold_up_other_schedules(
+        self, app: Flask, with_db_and_bpmn_file_cleanup: None
+    ) -> None:
+        broken = self._load_cycle_model()
+        working = load_test_spec(
+            "test_group/cycle-timer-2",
+            process_model_source_directory="cycle-timer-2",
+            primary_file_name="cycle_timer_2.bpmn",
+        )
+        DataSetupService.refresh_single_process_model_cache(working.id)
+        now = round(time.time())
+        for process_model, due_at in ((broken, now - 20), (working, now - 10)):
+            self._schedule(process_model).next_run_at_in_seconds = due_at
+        db.session.commit()
+        with open(FileSystemService.full_path_to_process_model_file(broken), "w") as file:
+            file.write("not bpmn")
+
+        BackgroundProcessingService.do_start_scheduled_process_model_runs()
+
+        assert self._instances(broken) == []
+        assert len(self._instances(working)) == 1
+        for process_model in (broken, working):
+            assert self._schedule(process_model).next_run_at_in_seconds == next_hour_after(now + 1)
+
+    def test_the_permissions_yaml_can_grant_the_system_user_privileged_scripts(
+        self, app: Flask, with_db_and_bpmn_file_cleanup: None
+    ) -> None:
+        """Scheduled runs are the system user's, which may not exist yet when the permissions are loaded."""
+        assert UserModel.query.filter_by(username=SPIFF_SYSTEM_USER).first() is None
+        group_info: list[GroupPermissionsDict] = [
+            {
+                "users": [SPIFF_SYSTEM_USER],
+                "name": "scheduled-runs",
+                "permissions": [
+                    {"actions": ["create"], "uri": "/can-run-privileged-script/delete_process_instances_with_criteria"}
+                ],
+            },
+        ]
+        AuthorizationService.refresh_permissions(group_info)
+
+        system_user = UserService.find_or_create_system_user()
+
+        assert AuthorizationService.user_has_permission(
+            system_user, "create", "/can-run-privileged-script/delete_process_instances_with_criteria"
+        )
+        assert not AuthorizationService.user_has_permission(system_user, "create", "/can-run-privileged-script/other_script")
+
+    def test_deleting_a_process_model_or_group_removes_its_schedules(
+        self, app: Flask, client: TestClient, with_db_and_bpmn_file_cleanup: None, with_super_admin_user: UserModel
+    ) -> None:
+        process_model = self._load_cycle_model()
+        headers = self.logged_in_headers(with_super_admin_user)
+
+        response = client.delete("/v1.0/process-models/test_group:cycle-timer", headers=headers)
+
+        assert response.status_code == 200
+        assert ProcessModelScheduleModel.query.count() == 0
+
+        process_model = self._load_cycle_model()
+        assert self._schedule(process_model) is not None
+        response = client.delete("/v1.0/process-groups/test_group", headers=headers)
+
+        assert response.status_code == 200
+        assert ProcessModelScheduleModel.query.count() == 0
+
+    def test_moving_a_process_model_or_group_keeps_its_schedule(
+        self, app: Flask, client: TestClient, with_db_and_bpmn_file_cleanup: None, with_super_admin_user: UserModel
+    ) -> None:
+        self._load_cycle_model()
+        self.create_process_group("other_group")
+        self.create_process_group("other_group/nested")
+        headers = self.logged_in_headers(with_super_admin_user)
+        next_run_at = ProcessModelScheduleModel.query.one().next_run_at_in_seconds
+
+        response = client.put("/v1.0/process-models/test_group:cycle-timer/move?new_location=other_group", headers=headers)
+
+        assert response.status_code == 200
+        schedule = ProcessModelScheduleModel.query.one()
+        assert schedule.process_model_identifier == "other_group/cycle-timer"
+        assert schedule.next_run_at_in_seconds == next_run_at
+
+        response = client.put("/v1.0/process-groups/other_group/move?new_location=test_group", headers=headers)
+
+        assert response.status_code == 200
+        assert ProcessModelScheduleModel.query.one().process_model_identifier == "test_group/other_group/cycle-timer"
+        self._make_due_by_id("test_group/other_group/cycle-timer")
+        BackgroundProcessingService.do_start_scheduled_process_model_runs()
+        assert ProcessInstanceModel.query.filter_by(process_model_identifier="test_group/other_group/cycle-timer").count() == 1
+
+    def test_changing_the_primary_file_to_one_without_a_cycle_timer_removes_the_schedule(
+        self, app: Flask, client: TestClient, with_db_and_bpmn_file_cleanup: None, with_super_admin_user: UserModel
+    ) -> None:
+        process_model = self._load_cycle_model()
+        bpmn_path = FileSystemService.full_path_to_process_model_file(process_model)
+        with open(bpmn_path) as file:
+            bpmn = file.read()
+        start = bpmn.index("<bpmn:timerEventDefinition")
+        end = bpmn.index("</bpmn:timerEventDefinition>") + len("</bpmn:timerEventDefinition>")
+        plain = (bpmn[:start] + bpmn[end:]).replace('"cycle_timer"', '"plain_process"')
+        with open(bpmn_path.replace("cycle_timer.bpmn", "plain.bpmn"), "w") as file:
+            file.write(plain)
+
+        response = client.put(
+            "/v1.0/process-models/test_group:cycle-timer",
+            headers=self.logged_in_headers(with_super_admin_user),
+            json={"primary_file_name": "plain.bpmn"},
+        )
+
+        assert response.status_code == 200
+        assert response.json()["primary_process_id"] == "plain_process"
+        assert ProcessModelScheduleModel.query.count() == 0
+
+    def test_a_sync_that_loses_a_race_to_create_a_schedule_updates_it_instead(
+        self, app: Flask, with_db_and_bpmn_file_cleanup: None
+    ) -> None:
+        expression = '"R/2020-01-01T00:00:00Z/PT1H"'
+        real_query = ProcessModelScheduleModel.query
+        calls = 0
+
+        def stale_first_read() -> list[ProcessModelScheduleModel]:
+            # The first read misses the row another sync is about to commit, as it would in a race.
+            nonlocal calls
+            calls += 1
+            if calls == 1:
+                db.session.add(
+                    ProcessModelScheduleModel(
+                        process_model_identifier="test_group/raced",
+                        bpmn_timer_expression='"R/2020-01-01T00:00:00Z/PT2H"',
+                        max_runs=None,
+                        timer_start_at_in_seconds=FIXTURE_START,
+                        interval_in_seconds=2 * HOUR,
+                        next_run_at_in_seconds=FIXTURE_START,
+                    )
+                )
+                db.session.commit()
+                return []
+            return real_query.all()  # type: ignore
+
+        with patch.object(ProcessModelScheduleModel, "query", new=Mock(all=stale_first_read)):
+            failures = ProcessModelScheduleService.sync_process_model_schedules({"test_group/raced": expression})
+
+        assert failures == []
+        assert calls == 2
+        schedule = ProcessModelScheduleModel.query.one()
+        assert schedule.bpmn_timer_expression == expression
+        assert schedule.interval_in_seconds == HOUR
+
+    def test_next_run_at_counts_runs_from_the_start(self, app: Flask) -> None:
+        schedule = ProcessModelScheduleModel(max_runs=3, timer_start_at_in_seconds=1000, interval_in_seconds=100)
+        assert ProcessModelScheduleService.next_run_at(schedule, 0) == 1000
+        assert ProcessModelScheduleService.next_run_at(schedule, 1000) == 1000
+        assert ProcessModelScheduleService.next_run_at(schedule, 1001) == 1100
+        assert ProcessModelScheduleService.next_run_at(schedule, 1200) == 1200
+        assert ProcessModelScheduleService.next_run_at(schedule, 1201) is None
+
+    def test_an_instance_runs_the_model_as_it_is_when_it_starts(
+        self, app: Flask, with_db_and_bpmn_file_cleanup: None, with_super_admin_user: UserModel
+    ) -> None:
+        """An instance created without its definitions saves them when it first runs (sartography/tasks#79)."""
+        process_model = self._load_cycle_model()
+        instance, _ = ProcessInstanceService.create_process_instance(
+            process_model, with_super_admin_user, load_bpmn_process_model=False
+        )
+        db.session.commit()
+        self._rewrite(process_model, "model_version = 1", "model_version = 2")
+
+        runtime = self._run(instance)
+
+        assert instance.status == ProcessInstanceStatus.complete.value
+        assert runtime.get_data()["model_version"] == 2
+
+    def test_schedule_list_api(
+        self, app: Flask, client: TestClient, with_db_and_bpmn_file_cleanup: None, with_super_admin_user: UserModel
+    ) -> None:
+        process_model = self._load_cycle_model()
+
+        response = client.get("/v1.0/process-model-schedules", headers=self.logged_in_headers(with_super_admin_user))
+
+        assert response.status_code == 200
+        (result,) = response.json()["results"]
+        assert result["process_model_identifier"] == process_model.id
+        assert result["bpmn_timer_expression"] == '"R/2020-01-01T00:00:00Z/PT1H"'
+        assert result["next_run_at_in_seconds"] == self._schedule(process_model).next_run_at_in_seconds
+        assert result["last_process_instance"] is None
+
+    def _load_cycle_model(self) -> ProcessModelInfo:
+        process_model = load_test_spec(
+            "test_group/cycle-timer",
+            process_model_source_directory="cycle-timer",
+            primary_file_name="cycle_timer.bpmn",
+        )
+        DataSetupService.refresh_single_process_model_cache(process_model.id)
+        return process_model
+
+    def _schedule(self, process_model: ProcessModelInfo) -> ProcessModelScheduleModel:
+        schedule: ProcessModelScheduleModel = ProcessModelScheduleModel.query.filter_by(
+            process_model_identifier=process_model.id
+        ).one()
+        return schedule
+
+    def _make_due_by_id(self, process_model_identifier: str) -> None:
+        schedule = ProcessModelScheduleModel.query.filter_by(process_model_identifier=process_model_identifier).one()
+        schedule.next_run_at_in_seconds = round(time.time()) - 1
+        db.session.commit()
+
+    def _make_due(self, process_model: ProcessModelInfo) -> None:
+        self._schedule(process_model).next_run_at_in_seconds = round(time.time()) - 1
+        db.session.commit()
+
+    def _instances(self, process_model: ProcessModelInfo) -> list[ProcessInstanceModel]:
+        instances: list[ProcessInstanceModel] = (
+            ProcessInstanceModel.query.filter_by(process_model_identifier=process_model.id)
+            .order_by(ProcessInstanceModel.id)
+            .all()
+        )
+        return instances
+
+    def _rewrite(self, process_model: ProcessModelInfo, old: str, new: str) -> None:
+        bpmn_path = FileSystemService.full_path_to_process_model_file(process_model)
+        with open(bpmn_path) as file:
+            bpmn = file.read()
+        assert old in bpmn
+        with open(bpmn_path, "w") as file:
+            file.write(bpmn.replace(old, new))
+
+    def _run(self, process_instance: ProcessInstanceModel) -> ProcessInstanceRuntime:
+        runtime, _ = ProcessInstanceService.run_process_instance_with_runtime(process_instance)
+        assert runtime is not None
+        return runtime

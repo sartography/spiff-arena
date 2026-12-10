@@ -57,6 +57,31 @@ To address this, the platform can trigger a 'Non-Interrupting Timer Event' coupl
 If the cart remains unattended for an hour, this timer triggers the sub-process, sending an email to the customer reminding them of their abandoned cart.
 The advantage is that it doesn't disrupt the customer's current session, providing a seamless experience.
 
+### Running a process model on a schedule
+
+When the top-level process of a process model starts with a recurring (cycle) timer, such as `"R/2026-11-09T00:00:00Z/P1D"`, the backend runs the process model on that schedule.
+Nobody needs to start it: the schedule is read from the model files when they are loaded, saved or pulled from git, and changes to the timer take effect then.
+
+- Runs happen at the times the timer gives: the start time, then every interval after it (here, midnight UTC every day). With a count, such as `R3/...`, there are that many runs, counted from the start time.
+- A timer without a start time, such as `R/PT8H`, counts from when the backend first reads it.
+- A run time is skipped while an earlier run of the process model is still queued or running (not while it waits for a person or a timer), and run times that pass while the backend is down are not made up.
+- Starting the process model by hand runs it once, right away, and does not change the schedule.
+- Scheduled runs are started as the system user, `spiff_system_user`, and have only the permissions the permissions file grants it. A scheduled process model that runs privileged scripts needs them granted, for example:
+
+  ```yaml
+  groups:
+    scheduled-runs:
+      users: [spiff_system_user]
+  permissions:
+    scheduled-runs-privileged-scripts:
+      groups: [scheduled-runs]
+      actions: [create]
+      uri: /can-run-privileged-script/delete_process_instances_with_criteria
+  ```
+
+The **Schedules** tab on the **Configuration** page lists the scheduled process models and their next run.
+`SPIFFWORKFLOW_BACKEND_BACKGROUND_SCHEDULER_PROCESS_MODEL_SCHEDULE_POLLING_INTERVAL_IN_SECONDS` (default 30) sets how often the background scheduler checks for runs that are due.
+
 ## Intermediate Timer Event
 
 ![intermediate_timer_event](/images/intermediate_timer_event.png) ![non_interrupting_intermediate_timer_event](/images/non_interrupting_intermediate_timer_event.png)

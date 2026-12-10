@@ -846,6 +846,7 @@ class TestAuthorizationService(BaseTest):
                 ("/messages", "read"),
                 ("/message-models", "read"),
                 ("/all-message-models", "read"),
+                ("/process-model-schedules", "read"),
                 ("/messages/*", "create"),
                 ("/messages/*", "read"),
                 ("/process-data-file-download/*", "read"),

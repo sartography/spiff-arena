@@ -20,6 +20,8 @@ from spiffworkflow_backend.models.user import UserModel
 from spiffworkflow_backend.services.custom_parser import MyCustomParser
 from spiffworkflow_backend.services.file_system_service import FileSystemService
 from spiffworkflow_backend.services.process_caller_service import ProcessCallerService
+from spiffworkflow_backend.services.process_model_schedule_service import START_TIMER_CYCLE_PROPERTY
+from spiffworkflow_backend.services.process_model_schedule_service import ProcessModelScheduleService
 from spiffworkflow_backend.services.process_model_service import ProcessModelService
 
 if TYPE_CHECKING:
@@ -92,6 +94,7 @@ class SpecFileService(FileSystemService):
         correlations = {}
         start_messages = []
         called_element_ids = []
+        start_timer_cycle = None
         if file_type.value == FileType.bpmn.value:
             parser.add_bpmn_xml(ProcessModelService.get_etree_from_xml_bytes(binary_data))
             parser_type = "process"
@@ -113,6 +116,12 @@ class SpecFileService(FileSystemService):
                 start_messages = sub_parser.start_messages()
                 is_primary = sub_parser.bpmn_id == process_model_info.primary_process_id
                 called_element_ids = sub_parser.called_element_ids()
+                # Only the process's own start events, not those of its subprocesses.
+                start_timer_cycles = sub_parser.node.xpath(
+                    "./bpmn:startEvent/bpmn:timerEventDefinition/bpmn:timeCycle/text()",
+                    namespaces={"bpmn": "http://www.omg.org/spec/BPMN/20100524/MODEL"},
+                )
+                start_timer_cycle = start_timer_cycles[0].strip() if start_timer_cycles else None
 
             references.append(
                 Reference(
@@ -140,7 +149,12 @@ class SpecFileService(FileSystemService):
                     correlations=correlations,
                     start_messages=start_messages,
                     called_element_ids=called_element_ids,
-                    properties={"is_primary": is_primary, "has_lanes": has_lanes, "is_executable": is_executable},
+                    properties={
+                        "is_primary": is_primary,
+                        "has_lanes": has_lanes,
+                        "is_executable": is_executable,
+                        START_TIMER_CYCLE_PROPERTY: start_timer_cycle,
+                    },
                 )
             )
         return references
@@ -284,6 +298,14 @@ class SpecFileService(FileSystemService):
             reference_cache_ids.append(record.id)
 
         ProcessCallerService.clear_cache_for_process_ids(reference_cache_ids)
+
+        # A deleted process model or group takes its schedules with it. A deleted file is handled by the cache
+        # refresh that follows it.
+        if file_name is None:
+            if process_group_id is not None:
+                ProcessModelScheduleService.remove_schedules(process_group_id)
+            elif process_model_info is not None:
+                ProcessModelScheduleService.remove_schedules(process_model_info.id)
 
         for record in records:
             db.session.delete(record)

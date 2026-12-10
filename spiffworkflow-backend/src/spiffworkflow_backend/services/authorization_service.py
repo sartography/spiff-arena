@@ -720,6 +720,7 @@ class AuthorizationService:
         permissions_to_assign.append(PermissionToAssign(permission="read", target_uri="/messages"))
         permissions_to_assign.append(PermissionToAssign(permission="read", target_uri="/message-models"))
         permissions_to_assign.append(PermissionToAssign(permission="read", target_uri="/all-message-models"))
+        permissions_to_assign.append(PermissionToAssign(permission="read", target_uri="/process-model-schedules"))
 
         permissions_to_assign.append(PermissionToAssign(permission="create", target_uri="/can-run-privileged-script/*"))
         permissions_to_assign.append(PermissionToAssign(permission="create", target_uri="/debug/*"))

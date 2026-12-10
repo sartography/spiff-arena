@@ -576,5 +576,13 @@
   "was_active": "was active",
   "workflow": "Workflow",
   "workflows_created_by_me": "Workflows created by me",
-  "yes": "Yes"
+  "yes": "Yes",
+  "schedules": "Schedules",
+  "schedules_description": "Process models that run on a schedule, from a cycle timer start event in the model. Scheduled runs are started as the system user (spiff_system_user). A run time is skipped while an earlier run of the model is still queued or running.",
+  "no_schedules": "No process models run on a schedule.",
+  "schedules_not_supported": "This server does not list schedules yet. Upgrade the backend to see them here.",
+  "schedules_failed_to_load": "Could not load the schedules.",
+  "schedule_timer": "Timer",
+  "schedule_next_run": "Next run",
+  "schedule_last_instance": "Last process instance"
 }

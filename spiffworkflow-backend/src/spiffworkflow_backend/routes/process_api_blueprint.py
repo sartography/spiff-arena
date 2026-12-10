@@ -462,9 +462,7 @@ def _task_submit_shared(
                 # Refresh the process instance to get any updates from migration
                 db.session.refresh(process_instance)
 
-            runtime = ProcessInstanceRuntime(
-                process_instance, workflow_completed_handler=ProcessInstanceService.schedule_next_process_model_cycle
-            )
+            runtime = ProcessInstanceRuntime(process_instance)
             spiff_task = runtime.get_task_by_guid(task_guid)
             if spiff_task is None:
                 # Raised after the dequeued block, like callback_not_found, so the error handling

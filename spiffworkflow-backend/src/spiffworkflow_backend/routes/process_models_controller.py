@@ -38,6 +38,7 @@ from spiffworkflow_backend.services.process_instance_external_id_service import 
 from spiffworkflow_backend.services.process_instance_report_service import ProcessInstanceReportNotFoundError
 from spiffworkflow_backend.services.process_instance_report_service import ProcessInstanceReportService
 from spiffworkflow_backend.services.process_instance_runtime import ProcessInstanceRuntime
+from spiffworkflow_backend.services.process_model_schedule_service import ProcessModelScheduleService
 from spiffworkflow_backend.services.process_model_service import ProcessModelService
 from spiffworkflow_backend.services.process_model_service import ProcessModelWithInstancesNotDeletableError
 from spiffworkflow_backend.services.process_model_test_generator_service import ProcessModelTestGeneratorService
@@ -169,6 +170,10 @@ def process_model_update(
         primary_file_contents = SpecFileService.get_data(process_model, process_model.primary_file_name)
         SpecFileService.update_file(process_model, process_model.primary_file_name, primary_file_contents)
 
+    # Which process is primary decides the model's schedule, if its start event is a cycle timer.
+    if "primary_file_name" in body_filtered or "primary_process_id" in body_filtered:
+        DataSetupService.refresh_single_process_model_cache(process_model.id)
+
     GitService.commit_on_save(f"User: {g.user.username} updated process model {process_model_identifier}")
 
     if "metadata_extraction_paths" in body_filtered:
@@ -236,6 +241,7 @@ def process_model_show(
 def process_model_move(modified_process_model_identifier: str, new_location: str) -> flask.wrappers.Response:
     original_process_model_id = ProcessModelInfo.unmodify_process_identifier_from_path_param(modified_process_model_identifier)
     new_process_model = ProcessModelService.process_model_move(original_process_model_id, new_location)
+    ProcessModelScheduleService.move_schedules(original_process_model_id, new_process_model.id)
     GitService.commit_on_save(
         f"User: {g.user.username} moved process model {original_process_model_id} to {new_process_model.id}"
     )
