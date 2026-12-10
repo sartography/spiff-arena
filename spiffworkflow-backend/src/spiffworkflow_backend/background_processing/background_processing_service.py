@@ -94,9 +94,9 @@ class BackgroundProcessingService:
             due_at = schedule.next_run_at_in_seconds
             # Run times that passed while this one waited, or while the backend was down, are skipped.
             next_run_at = ProcessModelScheduleService.next_run_at(schedule, now + 1)
-            if not cls._claim_scheduled_run(schedule.id, due_at, next_run_at, now):
-                continue
             try:
+                if not cls._claim_scheduled_run(schedule.id, due_at, next_run_at, now):
+                    continue
                 cls._start_scheduled_process_model_run(identifier, due_at)
                 db.session.commit()
             except Exception:
@@ -124,8 +124,9 @@ class BackgroundProcessingService:
         run_at = datetime.fromtimestamp(due_at or 0, timezone.utc).isoformat()
         unfinished = ProcessInstanceModel.query.filter(
             ProcessInstanceModel.process_model_identifier == identifier,
-            # Queued or running; a run waiting for a person or a timer does not hold up the next one.
-            ProcessInstanceModel.status.in_(ProcessInstanceModel.immediately_runnable_statuses()),  # type: ignore
+            # Queued, running, or waiting for a person or a timer. A run that errored, was terminated or is
+            # suspended does not hold up the schedule.
+            ProcessInstanceModel.status.in_(ProcessInstanceModel.active_statuses()),  # type: ignore
         ).first()
         if unfinished is not None:
             current_app.logger.info(

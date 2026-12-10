@@ -68,16 +68,14 @@ def downgrade():
             "interval_in_seconds", new_column_name="duration_in_seconds", existing_type=sa.Integer(), existing_nullable=True
         )
         batch_op.alter_column("max_runs", new_column_name="cycle_count", existing_type=sa.Integer(), existing_nullable=True)
-    with op.batch_alter_table("process_model_schedule", schema=None) as batch_op:
         batch_op.add_column(sa.Column("current_cycle", sa.Integer(), nullable=True))
-    # The old code compares current_cycle with cycle_count, so it must not be null.
-    op.execute("update process_model_schedule set current_cycle = 0")
-    with op.batch_alter_table("process_model_schedule", schema=None) as batch_op:
         batch_op.drop_index(batch_op.f("ix_process_model_schedule_next_run_at_in_seconds"))
         batch_op.drop_index(batch_op.f("ix_process_model_schedule_process_model_identifier"))
         batch_op.drop_column("next_run_at_in_seconds")
         batch_op.drop_column("timer_start_at_in_seconds")
         batch_op.drop_column("bpmn_timer_expression")
+    # The old code compares current_cycle with cycle_count, so it must not be null.
+    op.execute("update process_model_schedule set current_cycle = 0")
     op.rename_table("process_model_schedule", "process_model_cycle")
     with op.batch_alter_table("process_model_cycle", schema=None) as batch_op:
         batch_op.create_index(

@@ -15,12 +15,12 @@ from spiffworkflow_backend.models.file import File
 from spiffworkflow_backend.models.file import FileType
 from spiffworkflow_backend.models.file import Reference
 from spiffworkflow_backend.models.message_triggerable_process_model import MessageTriggerableProcessModel
+from spiffworkflow_backend.models.reference_cache import START_TIMER_CYCLES_PROPERTY
 from spiffworkflow_backend.models.reference_cache import ReferenceCacheModel
 from spiffworkflow_backend.models.user import UserModel
 from spiffworkflow_backend.services.custom_parser import MyCustomParser
 from spiffworkflow_backend.services.file_system_service import FileSystemService
 from spiffworkflow_backend.services.process_caller_service import ProcessCallerService
-from spiffworkflow_backend.services.process_model_schedule_service import START_TIMER_CYCLE_PROPERTY
 from spiffworkflow_backend.services.process_model_schedule_service import ProcessModelScheduleService
 from spiffworkflow_backend.services.process_model_service import ProcessModelService
 
@@ -94,7 +94,7 @@ class SpecFileService(FileSystemService):
         correlations = {}
         start_messages = []
         called_element_ids = []
-        start_timer_cycle = None
+        start_timer_cycles: list[str] = []
         if file_type.value == FileType.bpmn.value:
             parser.add_bpmn_xml(ProcessModelService.get_etree_from_xml_bytes(binary_data))
             parser_type = "process"
@@ -117,11 +117,13 @@ class SpecFileService(FileSystemService):
                 is_primary = sub_parser.bpmn_id == process_model_info.primary_process_id
                 called_element_ids = sub_parser.called_element_ids()
                 # Only the process's own start events, not those of its subprocesses.
-                start_timer_cycles = sub_parser.node.xpath(
-                    "./bpmn:startEvent/bpmn:timerEventDefinition/bpmn:timeCycle/text()",
-                    namespaces={"bpmn": "http://www.omg.org/spec/BPMN/20100524/MODEL"},
-                )
-                start_timer_cycle = start_timer_cycles[0].strip() if start_timer_cycles else None
+                start_timer_cycles = [
+                    expression.strip()
+                    for expression in sub_parser.node.xpath(
+                        "./bpmn:startEvent/bpmn:timerEventDefinition/bpmn:timeCycle/text()",
+                        namespaces={"bpmn": "http://www.omg.org/spec/BPMN/20100524/MODEL"},
+                    )
+                ]
 
             references.append(
                 Reference(
@@ -153,11 +155,27 @@ class SpecFileService(FileSystemService):
                         "is_primary": is_primary,
                         "has_lanes": has_lanes,
                         "is_executable": is_executable,
-                        START_TIMER_CYCLE_PROPERTY: start_timer_cycle,
+                        START_TIMER_CYCLES_PROPERTY: start_timer_cycles,
                     },
                 )
             )
         return references
+
+    @classmethod
+    def _assert_at_most_one_start_timer_cycle(cls, primary_process_ref: Reference | None, references: list[Reference]) -> None:
+        """A process model runs on one schedule, so its primary process may start with at most one cycle timer."""
+        # Without a primary process, the first executable process becomes primary (see update_file).
+        primary = primary_process_ref or next(
+            (ref for ref in references if ref.type == "process" and ref.prop_is_true("is_executable")), None
+        )
+        if primary is None:
+            return
+        cycles = primary.properties.get(START_TIMER_CYCLES_PROPERTY) or []
+        if len(cycles) > 1:
+            raise ProcessModelFileInvalidError(
+                f"Process '{primary.identifier}' has {len(cycles)} start events with a cycle timer ({', '.join(cycles)})."
+                " A process model can run on only one schedule, so its primary process may have at most one."
+            )
 
     @classmethod
     def validate_bpmn_xml(cls, file_name: str, binary_data: bytes) -> None:
@@ -187,6 +205,7 @@ class SpecFileService(FileSystemService):
         primary_process_ref = next(
             (ref for ref in references if ref.prop_is_true("is_primary") and ref.prop_is_true("is_executable")), None
         )
+        cls._assert_at_most_one_start_timer_cycle(primary_process_ref, references)
 
         cls.clear_caches_for_item(file_name=file_name, process_model_info=process_model_info)
         all_called_element_ids: set[str] = set()

@@ -61,12 +61,14 @@ The advantage is that it doesn't disrupt the customer's current session, providi
 
 ### Running a process model on a schedule
 
-When the top-level process of a process model starts with a recurring (cycle) timer, such as `"R/2026-11-09T00:00:00Z/P1D"`, the backend runs the process model on that schedule.
+When the primary process of a process model starts with a recurring (cycle) timer, such as `"R/2026-11-09T00:00:00Z/P1D"`, the backend runs the process model on that schedule.
 Nobody needs to start it: the schedule is read from the model files when they are loaded, saved or pulled from git, and changes to the timer take effect then.
 
 - Runs happen at the times the timer gives: the start time, then every interval after it (here, midnight UTC every day). With a count, such as `R3/...`, there are that many runs, counted from the start time.
-- A timer without a start time, such as `"R/PT8H"`, counts from when the backend first reads it.
-- A run time is skipped while an earlier run of the process model is still queued or running (not while it waits for a person or a timer), and run times that pass while the backend is down are not made up.
+- A timer without a start time, such as `"R/PT8H"`, counts from when the backend first reads it: its first run is one interval later.
+- A run time is skipped while an earlier run of the process model is still in progress: queued, running, or waiting for a person or a timer. A run that ended in an error, was terminated or is suspended does not hold up the schedule. Run times that pass while the backend is down are not made up.
+- Only the primary process's start events count. A cycle timer on another process in the model, such as another pool in a collaboration, does not schedule anything.
+- A process model runs on one schedule, so its primary process may have at most one start event with a cycle timer. Saving a file with two is refused. If one arrives through git, the model is not scheduled and the backend logs why.
 - Starting the process model by hand runs it once, right away, and does not change the schedule.
 - Scheduled runs are started as the system user, `spiff_system_user`, and have only the permissions the permissions file grants it. A scheduled process model that runs privileged scripts needs them granted, for example:
 

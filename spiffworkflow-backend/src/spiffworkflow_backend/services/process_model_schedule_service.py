@@ -4,7 +4,7 @@ The process model caches keep one ProcessModelScheduleModel row per such model i
 (sync_process_model_schedules). A background job starts one process instance at each run time
 (BackgroundProcessingService.do_start_scheduled_process_model_runs). Runs fall on the expression's own times:
 start, start + interval, start + 2 * interval, and so on. A run time that passes while the backend is down, or
-while an earlier run of the model is still queued or running, is skipped.
+while an earlier run of the model is still in progress (ProcessInstanceModel.active_statuses), is skipped.
 
 Scheduled runs are started as the system user (spiff_system_user). Grant that user, in the permissions yaml, what
 scheduled models need, such as /can-run-privileged-script/<script>. Starting a model by hand runs it once, as the
@@ -20,10 +20,9 @@ from sqlalchemy.exc import IntegrityError
 
 from spiffworkflow_backend.models.db import db
 from spiffworkflow_backend.models.process_model_schedule import ProcessModelScheduleModel
+from spiffworkflow_backend.models.reference_cache import START_TIMER_CYCLES_PROPERTY
 from spiffworkflow_backend.models.reference_cache import Reference
 from spiffworkflow_backend.services.process_instance_script_engine import CustomBpmnScriptEngine
-
-START_TIMER_CYCLE_PROPERTY = "start_timer_cycle"
 
 
 class ProcessModelScheduleError(Exception):
@@ -37,22 +36,34 @@ class ProcessModelScheduleService:
     def cycle_expressions_by_process_model(
         cls, references: Iterable[Reference]
     ) -> tuple[dict[str, str | None], list[tuple[str, str]]]:
-        """Map each process model in the references to its primary process's cycle timer expression, or None.
+        """Map each process model whose primary process has a cycle timer to the timer's expression.
 
-        Also returns (process model, error) for models whose primary process is defined in more than one file.
-        Such a model cannot run (its files do not parse together), so it gets no schedule.
+        Also returns (process model, error) for models whose primary process is defined in more than one file, which
+        cannot run (their files do not parse together), or has more than one cycle timer start event, which cannot be
+        one schedule. Such a model maps to None: no schedule.
+        Models without a cycle timer are left out; a full refresh removes their schedules (remove_others).
         """
         expressions: dict[str, str | None] = {}
         primary_files: dict[str, list[str]] = {}
+        failures: list[tuple[str, str]] = []
         for ref in references:
             if ref.type != "process":
                 continue
-            expressions.setdefault(ref.relative_location, None)
             if ref.prop_is_true("is_primary"):
                 primary_files.setdefault(ref.relative_location, []).append(ref.file_name)
-                if ref.properties.get(START_TIMER_CYCLE_PROPERTY):
-                    expressions[ref.relative_location] = ref.properties[START_TIMER_CYCLE_PROPERTY]
-        failures = []
+                cycles = ref.properties.get(START_TIMER_CYCLES_PROPERTY) or []
+                if len(cycles) == 1:
+                    expressions[ref.relative_location] = cycles[0]
+                elif len(cycles) > 1:
+                    # Saving such a file is refused (SpecFileService), but one can arrive through git.
+                    expressions[ref.relative_location] = None
+                    failures.append(
+                        (
+                            ref.relative_location,
+                            f"Not scheduling its runs: its primary process has {len(cycles)} start events with a cycle"
+                            f" timer ({', '.join(cycles)}), and a process model can run on only one schedule",
+                        )
+                    )
         for process_model_identifier, file_names in primary_files.items():
             if len(file_names) > 1:
                 expressions[process_model_identifier] = None
@@ -179,7 +190,15 @@ class ProcessModelScheduleService:
     @classmethod
     def move_schedules(cls, original_identifier: str, new_identifier: str) -> None:
         """Keep the schedules, and their next run times, of a process model or group that moved."""
-        for schedule in cls._schedules_under(original_identifier):
+        # Nothing was at the destination before the move, so any schedule there is stale (its model is gone and no
+        # full refresh has run since). Remove it so the renamed rows do not collide with it.
+        moving = cls._schedules_under(original_identifier)
+        moving_ids = {schedule.id for schedule in moving}
+        for stale in cls._schedules_under(new_identifier):
+            if stale.id not in moving_ids:
+                db.session.delete(stale)
+        db.session.flush()
+        for schedule in moving:
             schedule.process_model_identifier = new_identifier + schedule.process_model_identifier[len(original_identifier) :]
             db.session.add(schedule)
         db.session.commit()

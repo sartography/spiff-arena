@@ -56,13 +56,7 @@ describe('Configuration', () => {
       { action: 'GET', subject: '/v1.0/process-model-schedules' },
     ]);
 
-    render(
-      <MemoryRouter initialEntries={['/configuration/schedules']}>
-        <Routes>
-          <Route path="/configuration/*" element={<Configuration />} />
-        </Routes>
-      </MemoryRouter>,
-    );
+    renderAt('/configuration/schedules');
 
     const tabs = screen.getAllByRole('tab');
     expect(tabs.map((tab) => tab.textContent)).toEqual(['schedules']);
@@ -90,6 +84,14 @@ describe('Configuration', () => {
       'Reports',
     ]);
     expect(selectedTabs()).toEqual(['authentications']);
+  });
+
+  it('selects the Secrets tab on a secret page', () => {
+    ability.update([{ action: 'manage', subject: 'all' }]);
+
+    renderAt('/configuration/secrets/new');
+
+    expect(selectedTabs()).toEqual(['secrets']);
   });
 
   it('selects an extension tab on its page', () => {

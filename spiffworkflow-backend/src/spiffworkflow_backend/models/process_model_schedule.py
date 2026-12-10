@@ -11,6 +11,9 @@ class ProcessModelScheduleModel(SpiffworkflowBaseDBModel):
     The process model caches keep one row per such model in step with its files, and a background job starts a
     process instance at each run time (ProcessModelScheduleService).
 
+    A timer whose runs are used up (R3/..., three runs ago) keeps its row with no next run: the scheduler and the
+    list ignore it, and a changed timer recomputes it.
+
     Its timestamp columns are 64-bit, unlike older tables', so they work after January 2038.
     """
 

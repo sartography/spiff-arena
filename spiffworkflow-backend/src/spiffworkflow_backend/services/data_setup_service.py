@@ -380,7 +380,8 @@ class DataSetupService:
         """Bring the schedules in step with the references: all models (remove_others), or one (process_model_id).
 
         A model that cannot be scheduled is logged, not reported as a cache failure: its files were read fine, and a
-        save or a git pull must not fail because of its timer.
+        save or a git pull must not fail because of its timer. A database error is a failure: for one model (a save)
+        it is raised, so the save reports it; a full refresh (boot, git pull) logs it and goes on.
         """
         try:
             expressions, schedule_failures = ProcessModelScheduleService.cycle_expressions_by_process_model(references)
@@ -394,6 +395,8 @@ class DataSetupService:
             )
         except Exception:
             db.session.rollback()
+            if process_model_id is not None:
+                raise
             current_app.logger.exception("Failed to update the process model schedules")
             return
         for location, error in schedule_failures:
