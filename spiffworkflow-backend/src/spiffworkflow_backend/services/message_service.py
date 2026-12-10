@@ -387,17 +387,21 @@ class MessageService:
         instrumentation: MessageSendInstrumentation | None = None,
     ) -> MessageInstanceModel | None:
         """Try to find and correlate with an existing process instance waiting for this message."""
+        # Errored and finished instances keep ready receivers (terminate cancels its own; errored ones are
+        # kept for a resume), so skip them here or every send checks them all. Suspended ones can be resumed.
         available_receive_messages_query = (
             MessageInstanceModel.query.options(selectinload(MessageInstanceModel.correlation_rules))
-            .filter(cls._message_name_matches(MessageInstanceModel.name, message_instance_send))
-            .filter_by(
-                status=MessageStatuses.ready.value,
-                message_type=MessageTypes.receive.value,
+            .join(ProcessInstanceModel, ProcessInstanceModel.id == MessageInstanceModel.process_instance_id)
+            .filter(
+                cls._message_name_matches(MessageInstanceModel.name, message_instance_send),
+                MessageInstanceModel.status == MessageStatuses.ready.value,
+                MessageInstanceModel.message_type == MessageTypes.receive.value,
+                ProcessInstanceModel.status.not_in(ProcessInstanceModel.terminal_statuses()),  # type: ignore
             )
         )
         if receiving_process_instance_id is not None:
-            available_receive_messages_query = available_receive_messages_query.filter_by(
-                process_instance_id=receiving_process_instance_id
+            available_receive_messages_query = available_receive_messages_query.filter(
+                MessageInstanceModel.process_instance_id == receiving_process_instance_id
             )
         available_receive_messages: list[MessageInstanceModel] = available_receive_messages_query.all()
 

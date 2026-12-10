@@ -662,6 +662,64 @@ class TestMessageService(BaseTest):
         db.session.refresh(process_instance_receive)
         assert process_instance_receive.status == "waiting"
 
+    def test_sends_only_consider_receivers_of_instances_that_can_still_take_a_message(
+        self,
+        app: Flask,
+        client: TestClient,
+        with_db_and_bpmn_file_cleanup: None,
+    ) -> None:
+        process_model = load_test_spec(
+            "test_group/message_receive",
+            process_model_source_directory="message_basic_test",
+            bpmn_file_name="testreceive.bpmn",
+        )
+        # Every instance waits for Test_message with orderId 22.
+        terminated, errored, suspended, waiting = [
+            self.create_process_instance_from_process_model(process_model) for _ in range(4)
+        ]
+        for process_instance in (terminated, errored, suspended, waiting):
+            ProcessInstanceRuntime(process_instance).do_engine_steps(save=True)
+
+        ProcessInstanceRuntime(terminated).terminate()
+        errored.status = ProcessInstanceStatus.error.value
+        suspended.status = ProcessInstanceStatus.suspended.value
+        db.session.add_all([errored, suspended])
+        db.session.commit()
+
+        def receiver_status(process_instance: ProcessInstanceModel) -> str:
+            receiver: MessageInstanceModel = MessageInstanceModel.query.filter_by(
+                process_instance_id=process_instance.id, message_type=MessageTypes.receive.value
+            ).one()
+            return receiver.status
+
+        # Terminating cancels the receiver. An errored instance keeps its receiver for when it is resumed.
+        assert receiver_status(terminated) == MessageStatuses.cancelled.value
+        assert receiver_status(errored) == MessageStatuses.ready.value
+
+        message_instance_send = MessageInstanceModel(
+            message_type=MessageTypes.send.value,
+            name="Test_message",
+            payload={"orderId": 22},
+            status=MessageStatuses.running.value,
+        )
+        db.session.add(message_instance_send)
+        db.session.commit()
+        with patch.object(
+            MessageService,
+            "get_process_instance_for_message_instance",
+            wraps=MessageService.get_process_instance_for_message_instance,
+        ) as get_process_instance:
+            receiver = MessageService._try_correlate_with_existing_receiver(message_instance_send, None)
+
+        assert receiver is not None
+        assert receiver.process_instance_id == waiting.id
+        # The suspended instance can be resumed, so it may still be searched; the errored one is not.
+        searched_ids = {call.args[0].process_instance_id for call in get_process_instance.call_args_list}
+        assert errored.id not in searched_ids
+        assert waiting.id in searched_ids
+        assert receiver_status(errored) == MessageStatuses.ready.value
+        assert receiver_status(suspended) == MessageStatuses.ready.value
+
     def test_expired_send_message_increments_metric_with_reason(
         self,
         app: Flask,

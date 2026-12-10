@@ -51,6 +51,9 @@ from spiffworkflow_backend.models.human_task_user import HumanTaskUserAddedBy
 from spiffworkflow_backend.models.human_task_user import HumanTaskUserModel
 from spiffworkflow_backend.models.human_task_user_waiting import HumanTaskUserWaitingModel
 from spiffworkflow_backend.models.json_data import JsonDataModel
+from spiffworkflow_backend.models.message_instance import MessageInstanceModel
+from spiffworkflow_backend.models.message_instance import MessageStatuses
+from spiffworkflow_backend.models.message_instance import MessageTypes
 from spiffworkflow_backend.models.process_instance import ProcessInstanceCannotBeRunError
 from spiffworkflow_backend.models.process_instance import ProcessInstanceModel
 from spiffworkflow_backend.models.process_instance import ProcessInstanceStatus
@@ -1324,6 +1327,14 @@ class ProcessInstanceRuntime:
     def mark_terminated(cls, process_instance: ProcessInstanceModel) -> None:
         process_instance.status = "terminated"
         db.session.add(process_instance)
+        # Engine steps cancel receivers that are no longer waiting, but a terminated instance runs none.
+        for message_instance in MessageInstanceModel.query.filter_by(
+            process_instance_id=process_instance.id,
+            message_type=MessageTypes.receive.value,
+            status=MessageStatuses.ready.value,
+        ).all():
+            message_instance.status = MessageStatuses.cancelled.value
+            db.session.add(message_instance)
         ProcessInstanceEventService.add_event_to_process_instance(
             process_instance, ProcessInstanceEventType.process_instance_terminated.value
         )
