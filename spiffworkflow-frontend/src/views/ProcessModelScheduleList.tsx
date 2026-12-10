@@ -13,7 +13,8 @@ import {
   Typography,
 } from '@mui/material';
 import HttpService from '../services/HttpService';
-import DateAndTimeService from '../services/DateAndTimeService';
+import FormattedDateTime from '../components/FormattedDateTime';
+import { processInstanceShowPagePath } from '../hooks/useProcessInstanceShowPageUrl';
 import { modifyProcessIdentifierForPathParam } from '../helpers';
 import { ProcessModelSchedule } from '../interfaces';
 
@@ -44,23 +45,6 @@ export default function ProcessModelScheduleList() {
       onUnauthorized: () => setLoadState('failed'),
     });
   }, []);
-
-  const formatSeconds = (seconds: number | null) => {
-    if (seconds === null || seconds === undefined) {
-      return '';
-    }
-    return (
-      <span
-        title={
-          DateAndTimeService.convertSecondsToFormattedDateTimeWithTimezone(
-            seconds,
-          ) || undefined
-        }
-      >
-        {DateAndTimeService.convertSecondsToFormattedDateTime(seconds)}
-      </span>
-    );
-  };
 
   if (loadState === 'loading') {
     return null;
@@ -106,13 +90,20 @@ export default function ProcessModelScheduleList() {
                     <code>{schedule.bpmn_timer_expression}</code>
                   </TableCell>
                   <TableCell>
-                    {formatSeconds(schedule.next_run_at_in_seconds)}
+                    <FormattedDateTime
+                      seconds={schedule.next_run_at_in_seconds}
+                      placeholder=""
+                    />
                   </TableCell>
                   <TableCell>
                     {lastInstance ? (
                       <>
                         <Link
-                          to={`/process-instances/${modifiedIdentifier}/${lastInstance.id}`}
+                          to={processInstanceShowPagePath(
+                            'all',
+                            schedule.process_model_identifier,
+                            lastInstance.id,
+                          )}
                         >
                           {lastInstance.id}
                         </Link>{' '}

@@ -19,14 +19,11 @@ from SpiffWorkflow.bpmn.specs.event_definitions.timer import TimerEventDefinitio
 from sqlalchemy.exc import IntegrityError
 
 from spiffworkflow_backend.models.db import db
-from spiffworkflow_backend.models.process_instance import ProcessInstanceStatus
 from spiffworkflow_backend.models.process_model_schedule import ProcessModelScheduleModel
 from spiffworkflow_backend.models.reference_cache import Reference
 from spiffworkflow_backend.services.process_instance_script_engine import CustomBpmnScriptEngine
 
 START_TIMER_CYCLE_PROPERTY = "start_timer_cycle"
-# A run of the model in one of these keeps the next run time from starting another.
-UNFINISHED_STATUSES = [ProcessInstanceStatus.not_started.value, ProcessInstanceStatus.running.value]
 
 
 class ProcessModelScheduleError(Exception):

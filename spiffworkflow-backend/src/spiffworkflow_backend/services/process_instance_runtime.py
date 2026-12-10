@@ -2,7 +2,6 @@ import copy
 import json
 import re
 import time
-from collections.abc import Callable
 from contextlib import suppress
 from typing import Any
 from typing import NewType
@@ -78,7 +77,6 @@ from spiffworkflow_backend.services.workflow_execution_service import WorkflowEx
 from spiffworkflow_backend.services.workflow_execution_service import execution_strategy_named
 from spiffworkflow_backend.services.workflow_spec_service import IdToBpmnProcessSpecMapping
 
-WorkflowCompletedHandler = Callable[[ProcessInstanceModel], None]
 SubprocessUuidToWorkflowDiffMapping = NewType("SubprocessUuidToWorkflowDiffMapping", dict[UUID, WorkflowDiff])
 
 
@@ -123,14 +121,12 @@ class ProcessInstanceRuntime:
         self,
         process_instance_model: ProcessInstanceModel,
         script_engine: PythonScriptEngine | None = None,
-        workflow_completed_handler: WorkflowCompletedHandler | None = None,
         process_id_to_run: str | None = None,
         include_task_data_for_completed_tasks: bool = False,
         include_completed_subprocesses: bool = False,
     ) -> None:
         """Create a Workflow Runtime based on the serialized information available in the process_instance model."""
         self._script_engine = script_engine or self.__class__._default_script_engine
-        self._workflow_completed_handler = workflow_completed_handler
         self._pending_task_available_process_model_triggers: list[tuple[str, str]] = []
         self.setup_runtime_with_process_instance(
             process_instance_model=process_instance_model,
@@ -426,8 +422,6 @@ class ProcessInstanceRuntime:
         if self.process_instance_model.end_in_seconds is None:
             if self.bpmn_process_instance.is_completed():
                 self.process_instance_model.end_in_seconds = round(time.time())
-                if self._workflow_completed_handler is not None:
-                    self._workflow_completed_handler(self.process_instance_model)
                 log_extras = {
                     "milestone": "Completed",
                     "process_model_identifier": self.process_instance_model.process_model_identifier,

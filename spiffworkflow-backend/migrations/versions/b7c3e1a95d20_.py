@@ -42,8 +42,8 @@ def upgrade():
             batch_op.f("ix_process_model_schedule_process_model_identifier"), ["process_model_identifier"], unique=True
         )
         batch_op.add_column(sa.Column("bpmn_timer_expression", sa.Text(), nullable=True))
-        batch_op.add_column(sa.Column("timer_start_at_in_seconds", sa.Integer(), nullable=True))
-        batch_op.add_column(sa.Column("next_run_at_in_seconds", sa.Integer(), nullable=True))
+        batch_op.add_column(sa.Column("timer_start_at_in_seconds", sa.BigInteger(), nullable=True))
+        batch_op.add_column(sa.Column("next_run_at_in_seconds", sa.BigInteger(), nullable=True))
         batch_op.create_index(
             batch_op.f("ix_process_model_schedule_next_run_at_in_seconds"), ["next_run_at_in_seconds"], unique=False
         )
@@ -52,6 +52,9 @@ def upgrade():
         batch_op.alter_column(
             "duration_in_seconds", new_column_name="interval_in_seconds", existing_type=sa.Integer(), existing_nullable=True
         )
+        # 64-bit, so they work after January 2038.
+        batch_op.alter_column("created_at_in_seconds", type_=sa.BigInteger(), existing_type=sa.Integer(), existing_nullable=True)
+        batch_op.alter_column("updated_at_in_seconds", type_=sa.BigInteger(), existing_type=sa.Integer(), existing_nullable=True)
     # A timer that repeats forever had cycle_count -1; max_runs is null for it.
     op.execute("update process_model_schedule set max_runs = null where max_runs = -1")
 
@@ -59,12 +62,17 @@ def upgrade():
 def downgrade():
     op.execute("update process_model_schedule set max_runs = -1 where max_runs is null")
     with op.batch_alter_table("process_model_schedule", schema=None) as batch_op:
+        batch_op.alter_column("created_at_in_seconds", type_=sa.Integer(), existing_type=sa.BigInteger(), existing_nullable=True)
+        batch_op.alter_column("updated_at_in_seconds", type_=sa.Integer(), existing_type=sa.BigInteger(), existing_nullable=True)
         batch_op.alter_column(
             "interval_in_seconds", new_column_name="duration_in_seconds", existing_type=sa.Integer(), existing_nullable=True
         )
         batch_op.alter_column("max_runs", new_column_name="cycle_count", existing_type=sa.Integer(), existing_nullable=True)
     with op.batch_alter_table("process_model_schedule", schema=None) as batch_op:
         batch_op.add_column(sa.Column("current_cycle", sa.Integer(), nullable=True))
+    # The old code compares current_cycle with cycle_count, so it must not be null.
+    op.execute("update process_model_schedule set current_cycle = 0")
+    with op.batch_alter_table("process_model_schedule", schema=None) as batch_op:
         batch_op.drop_index(batch_op.f("ix_process_model_schedule_next_run_at_in_seconds"))
         batch_op.drop_index(batch_op.f("ix_process_model_schedule_process_model_identifier"))
         batch_op.drop_column("next_run_at_in_seconds")

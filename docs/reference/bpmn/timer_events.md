@@ -29,6 +29,8 @@ The R denotes recurrence, followed by the number of recurrences, and PT8H is the
 
 - **R3/PT8H** - Every 8 hours for 3 cycles.
 
+In SpiffArena, a timer's value is an expression, evaluated like a script. Write a fixed value in quotes, such as `"R3/PT8H"` or `"PT72H"`; unquoted, `R3/PT8H` is read as a calculation and fails.
+
 **Reasons to Use a Timer Event:**
 
 - A Timer Event is ideal for processes that have to wait for a specific period or set time before starting or progressing to the next step.
@@ -63,7 +65,7 @@ When the top-level process of a process model starts with a recurring (cycle) ti
 Nobody needs to start it: the schedule is read from the model files when they are loaded, saved or pulled from git, and changes to the timer take effect then.
 
 - Runs happen at the times the timer gives: the start time, then every interval after it (here, midnight UTC every day). With a count, such as `R3/...`, there are that many runs, counted from the start time.
-- A timer without a start time, such as `R/PT8H`, counts from when the backend first reads it.
+- A timer without a start time, such as `"R/PT8H"`, counts from when the backend first reads it.
 - A run time is skipped while an earlier run of the process model is still queued or running (not while it waits for a person or a timer), and run times that pass while the backend is down are not made up.
 - Starting the process model by hand runs it once, right away, and does not change the schedule.
 - Scheduled runs are started as the system user, `spiff_system_user`, and have only the permissions the permissions file grants it. A scheduled process model that runs privileged scripts needs them granted, for example:
@@ -78,6 +80,8 @@ Nobody needs to start it: the schedule is read from the model files when they ar
       actions: [create]
       uri: /can-run-privileged-script/delete_process_instances_with_criteria
   ```
+
+  Every scheduled process model runs as this one user, so anything granted to it is available to all of them, and to anyone who can edit them. Grant only the scripts your scheduled process models need, by name, rather than `/can-run-privileged-script/*`.
 
 The **Schedules** tab on the **Configuration** page lists the scheduled process models and their next run.
 `SPIFFWORKFLOW_BACKEND_BACKGROUND_SCHEDULER_PROCESS_MODEL_SCHEDULE_POLLING_INTERVAL_IN_SECONDS` (default 30) sets how often the background scheduler checks for runs that are due.

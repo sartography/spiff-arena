@@ -27,7 +27,6 @@ from spiffworkflow_backend.services.message_service import MessageService
 from spiffworkflow_backend.services.process_instance_event_service import ProcessInstanceEventService
 from spiffworkflow_backend.services.process_instance_lock_service import ProcessInstanceLockService
 from spiffworkflow_backend.services.process_instance_service import ProcessInstanceService
-from spiffworkflow_backend.services.process_model_schedule_service import UNFINISHED_STATUSES
 from spiffworkflow_backend.services.process_model_schedule_service import ProcessModelScheduleService
 from spiffworkflow_backend.services.process_model_service import ProcessModelService
 from spiffworkflow_backend.services.user_service import UserService
@@ -88,30 +87,45 @@ class BackgroundProcessingService:
         due = (
             ProcessModelScheduleModel.query.filter(ProcessModelScheduleModel.next_run_at_in_seconds <= now)  # type: ignore
             .order_by(ProcessModelScheduleModel.next_run_at_in_seconds)
-            .with_for_update(skip_locked=True)
             .all()
         )
         for schedule in due:
+            identifier = schedule.process_model_identifier
+            due_at = schedule.next_run_at_in_seconds
+            # Run times that passed while this one waited, or while the backend was down, are skipped.
+            next_run_at = ProcessModelScheduleService.next_run_at(schedule, now + 1)
+            if not cls._claim_scheduled_run(schedule.id, due_at, next_run_at, now):
+                continue
             try:
-                cls._start_scheduled_process_model_run(schedule)
+                cls._start_scheduled_process_model_run(identifier, due_at)
+                db.session.commit()
             except Exception:
                 # A model that cannot start, for example because its files no longer parse, misses this run time
                 # and does not hold up the other schedules.
-                current_app.logger.exception(f"Failed to start the scheduled run of '{schedule.process_model_identifier}'")
+                current_app.logger.exception(f"Failed to start the scheduled run of '{identifier}'")
                 db.session.rollback()
-            # Run times that passed while this one waited, or while the backend was down, are skipped.
-            schedule.next_run_at_in_seconds = ProcessModelScheduleService.next_run_at(schedule, now + 1)
-            db.session.add(schedule)
-            db.session.commit()
-        db.session.commit()
 
     @classmethod
-    def _start_scheduled_process_model_run(cls, schedule: ProcessModelScheduleModel) -> None:
-        identifier = schedule.process_model_identifier
-        run_at = datetime.fromtimestamp(schedule.next_run_at_in_seconds or 0, timezone.utc).isoformat()
+    def _claim_scheduled_run(cls, schedule_id: int, due_at: int | None, next_run_at: int | None, now: int) -> bool:
+        """Move the schedule past this run time, unless another scheduler already did; True if this one did.
+
+        Every app process may run a scheduler, so only the one whose update changes the row starts the run. Claiming
+        before starting means a run time is never started twice; if the start then fails, that run time is missed.
+        """
+        claimed = ProcessModelScheduleModel.query.filter_by(id=schedule_id, next_run_at_in_seconds=due_at).update(
+            {"next_run_at_in_seconds": next_run_at, "updated_at_in_seconds": now},
+            synchronize_session=False,
+        )
+        db.session.commit()
+        return bool(claimed == 1)
+
+    @classmethod
+    def _start_scheduled_process_model_run(cls, identifier: str, due_at: int | None) -> None:
+        run_at = datetime.fromtimestamp(due_at or 0, timezone.utc).isoformat()
         unfinished = ProcessInstanceModel.query.filter(
             ProcessInstanceModel.process_model_identifier == identifier,
-            ProcessInstanceModel.status.in_(UNFINISHED_STATUSES),  # type: ignore
+            # Queued or running; a run waiting for a person or a timer does not hold up the next one.
+            ProcessInstanceModel.status.in_(ProcessInstanceModel.immediately_runnable_statuses()),  # type: ignore
         ).first()
         if unfinished is not None:
             current_app.logger.info(

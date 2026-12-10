@@ -1,8 +1,7 @@
-import { useEffect, useState } from 'react';
+import { useEffect } from 'react';
 import { Route, Routes, useLocation, useNavigate } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
 import { Tabs, Tab } from '@mui/material'; // Use MUI Tabs and Tab
-import { Can } from '../contexts/Can';
 import SecretList from './SecretList';
 import SecretNew from './SecretNew';
 import SecretShow from './SecretShow';
@@ -13,7 +12,7 @@ import { PermissionsToCheck } from '../interfaces';
 import { usePermissionFetcher } from '../hooks/PermissionService';
 import { setPageTitle } from '../helpers';
 import { UiSchemaUxElement } from '../extension_ui_schema_interfaces';
-import ExtensionUxElementForDisplay from '../components/ExtensionUxElementForDisplay';
+import { extensionUxElementMap } from '../components/ExtensionUxElementForDisplay';
 import Extension from './Extension';
 
 type OwnProps = {
@@ -22,7 +21,6 @@ type OwnProps = {
 
 export default function Configuration({ extensionUxElements }: OwnProps) {
   const location = useLocation();
-  const [selectedTabIndex, setSelectedTabIndex] = useState<number>(0);
   const navigate = useNavigate();
   const { t } = useTranslation();
 
@@ -38,24 +36,29 @@ export default function Configuration({ extensionUxElements }: OwnProps) {
 
   useEffect(() => {
     setPageTitle([t('configuration')]);
-    let newSelectedTabIndex = 0;
-    if (
-      location.pathname.match(/^\/(newui\/)?configuration\/authentications\b/)
-    ) {
-      newSelectedTabIndex = 1;
-    } else if (
-      location.pathname.match(/^\/(newui\/)?configuration\/schedules\b/)
-    ) {
-      newSelectedTabIndex = 2;
-    }
-    setSelectedTabIndex(newSelectedTabIndex);
-  }, [location, t]);
+  }, [t]);
+
+  // Tabs are identified by value, not position: which tabs show depends on the user's permissions.
+  // The selected tab comes from the URL; an extension's tab marks itself selected below.
+  let selectedTab: string | false = 'secrets';
+  if (location.pathname.match(/^\/(newui\/)?configuration\/extension/)) {
+    selectedTab = false;
+  } else if (
+    location.pathname.match(/^\/(newui\/)?configuration\/authentications\b/)
+  ) {
+    selectedTab = 'authentications';
+  } else if (
+    location.pathname.match(/^\/(newui\/)?configuration\/schedules\b/)
+  ) {
+    selectedTab = 'schedules';
+  }
 
   const configurationExtensionTab = (
     uxElement: UiSchemaUxElement,
     uxElementIndex: number,
   ) => {
     const navItemPage = `/configuration/extension${uxElement.page}`;
+    const tabValue = `extension-${uxElementIndex}`;
 
     let pagesToCheck = [uxElement.page];
     if (
@@ -68,11 +71,16 @@ export default function Configuration({ extensionUxElements }: OwnProps) {
     pagesToCheck.forEach((pageToCheck: string) => {
       const pageToCheckNavItem = `/configuration/extension${pageToCheck}`;
       if (pageToCheckNavItem === location.pathname) {
-        setSelectedTabIndex(uxElementIndex + 3);
+        selectedTab = tabValue;
       }
     });
     return (
-      <Tab label={uxElement.label} onClick={() => navigate(navItemPage)} />
+      <Tab
+        key={tabValue}
+        label={uxElement.label}
+        value={tabValue}
+        onClick={() => navigate(navItemPage)}
+      />
     );
   };
 
@@ -81,39 +89,52 @@ export default function Configuration({ extensionUxElements }: OwnProps) {
     return null;
   }
 
+  // Built before choosing the selected tab, since an extension's tab may select itself.
+  const extensionTabs = extensionUxElementMap({
+    displayLocation: 'configuration_tab_item',
+    elementCallback: configurationExtensionTab,
+    extensionUxElements,
+  });
+
+  // A tab the user cannot see is not selected.
+  const builtInTabUris: Record<string, string> = {
+    secrets: targetUris.secretListPath,
+    authentications: targetUris.authenticationListPath,
+    schedules: targetUris.processModelScheduleListPath,
+  };
+  const visibleSelectedTab =
+    selectedTab !== false &&
+    selectedTab in builtInTabUris &&
+    !ability.can('GET', builtInTabUris[selectedTab])
+      ? false
+      : selectedTab;
+
   return (
     <>
-      <Tabs
-        value={selectedTabIndex}
-        onChange={(_, newValue) => setSelectedTabIndex(newValue)}
-      >
-        <Can I="GET" a={targetUris.secretListPath} ability={ability}>
+      <Tabs value={visibleSelectedTab}>
+        {/* Tabs must be direct children of Tabs, which marks the selected one by cloning its children. */}
+        {ability.can('GET', targetUris.secretListPath) && (
           <Tab
             label={t('secrets')}
+            value="secrets"
             onClick={() => navigate('/configuration/secrets')}
           />
-        </Can>
-        <Can I="GET" a={targetUris.authenticationListPath} ability={ability}>
+        )}
+        {ability.can('GET', targetUris.authenticationListPath) && (
           <Tab
             label={t('authentications')}
+            value="authentications"
             onClick={() => navigate('/configuration/authentications')}
           />
-        </Can>
-        <Can
-          I="GET"
-          a={targetUris.processModelScheduleListPath}
-          ability={ability}
-        >
+        )}
+        {ability.can('GET', targetUris.processModelScheduleListPath) && (
           <Tab
             label={t('schedules')}
+            value="schedules"
             onClick={() => navigate('/configuration/schedules')}
           />
-        </Can>
-        <ExtensionUxElementForDisplay
-          displayLocation="configuration_tab_item"
-          elementCallback={configurationExtensionTab}
-          extensionUxElements={extensionUxElements}
-        />
+        )}
+        {extensionTabs}
       </Tabs>
       <br />
       <Routes>
