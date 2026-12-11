@@ -23,6 +23,8 @@ from spiffworkflow_backend.models.reference_cache import Reference
 from spiffworkflow_backend.services.file_system_service import FileSystemService
 from spiffworkflow_backend.services.process_model_service import ProcessModelService
 
+MAX_INT32 = 2**31 - 1
+
 
 class ProcessModelScheduleError(Exception):
     pass
@@ -191,6 +193,11 @@ class ProcessModelScheduleService:
             raise ProcessModelScheduleError("its duration is not positive")
         # The parser gives -1 for a timer with no repetition count ("R/..."), which repeats forever.
         max_runs = None if repetitions == -1 else repetitions
+        # Both are stored in 32-bit columns.
+        if interval_in_seconds > MAX_INT32:
+            raise ProcessModelScheduleError(f"its duration is longer than {MAX_INT32} seconds")
+        if max_runs is not None and max_runs > MAX_INT32:
+            raise ProcessModelScheduleError(f"it repeats more than {MAX_INT32} times")
         return max_runs, int(start.timestamp()), interval_in_seconds
 
     @classmethod

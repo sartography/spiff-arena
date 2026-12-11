@@ -87,7 +87,7 @@ The schedule follows the model files: changes to the timer take effect when the 
 
 The **Schedules** tab on the **Configuration** page lists the scheduled process models and their next run.
 `SPIFFWORKFLOW_BACKEND_BACKGROUND_SCHEDULER_PROCESS_MODEL_SCHEDULE_POLLING_INTERVAL_IN_SECONDS` (default 30) sets how often the scheduler checks for runs that are due.
-With celery, a run starts within that interval of its run time; without celery, it can take up to two minutes more.
+With celery, the scheduler hands a due run to a worker within that interval, and it starts once a worker is free; without celery, it can take up to two minutes more.
 
 ## Intermediate Timer Event
 

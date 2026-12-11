@@ -8,6 +8,7 @@ from unittest.mock import Mock
 from unittest.mock import patch
 
 import pytest
+import sqlalchemy
 from flask.app import Flask
 from sqlalchemy.exc import OperationalError
 from starlette.testclient import TestClient
@@ -133,6 +134,26 @@ class TestProcessModelSchedules(BaseTest):
         assert instance.status == ProcessInstanceStatus.not_started.value
         assert self._schedule(process_model).next_run_at_in_seconds is not None
 
+        # An instance deleted before it is queued does not stop the pass.
+        second = self._load_second_model()
+        instance.status = ProcessInstanceStatus.complete.value
+        db.session.commit()
+        self._make_due(process_model, NOW - 20)
+        self._make_due(second, NOW - 10)
+
+        def delete_it_and_fail(process_instance: ProcessInstanceModel) -> None:
+            # Read the id without loading the instance, as the commit before this expired it.
+            (process_instance_id,) = sqlalchemy.inspect(process_instance).identity
+            if queue.call_count == 1:  # the first model's run, which is due first
+                ProcessInstanceQueueModel.query.filter_by(process_instance_id=process_instance_id).delete()
+                ProcessInstanceModel.query.filter_by(id=process_instance_id).delete()
+                db.session.commit()
+                process_instance.status  # noqa: B018 the real queue function reads it, which fails
+
+        with patch(QUEUE_FUNCTION, side_effect=delete_it_and_fail) as queue:
+            BackgroundProcessingService.do_start_scheduled_process_model_runs()
+        assert len(self._instances(second)) == 1
+
     def test_a_model_that_cannot_start_does_not_hold_up_other_schedules(
         self, app: Flask, with_db_and_bpmn_file_cleanup: None, frozen_clock: None
     ) -> None:
@@ -208,8 +229,10 @@ class TestProcessModelSchedules(BaseTest):
         process_model = self._load_cycle_model()
         schedule = self._schedule(process_model)
         claim = BackgroundProcessingService._claim_scheduled_run
-        assert claim(schedule.id, NEXT_HOUR, TIMER, NEXT_HOUR + HOUR, NOW)
-        assert not claim(schedule.id, NEXT_HOUR, TIMER, NEXT_HOUR + HOUR, NOW)
+        # A poller that read the model's old identifier, before a move: the claim fails.
+        assert not claim(schedule.id, "test_group/moved-away", NEXT_HOUR, TIMER, NEXT_HOUR + HOUR, NOW)
+        assert claim(schedule.id, process_model.id, NEXT_HOUR, TIMER, NEXT_HOUR + HOUR, NOW)
+        assert not claim(schedule.id, process_model.id, NEXT_HOUR, TIMER, NEXT_HOUR + HOUR, NOW)
         assert self._schedule(process_model).next_run_at_in_seconds == NEXT_HOUR + HOUR
 
         two_hourly = '"R/2020-01-01T00:00:00Z/PT2H"'
@@ -218,11 +241,11 @@ class TestProcessModelSchedules(BaseTest):
         due_at = self._schedule(process_model).next_run_at_in_seconds
         assert due_at is not None
         # A poller that read the hourly timer computed the next run on its grid: the claim fails.
-        assert not claim(schedule.id, due_at, TIMER, due_at + HOUR, NOW)
+        assert not claim(schedule.id, process_model.id, due_at, TIMER, due_at + HOUR, NOW)
         db.session.expire_all()
         assert self._schedule(process_model).next_run_at_in_seconds == due_at
         # The next poll reads the new timer and claims the same run time.
-        assert claim(schedule.id, due_at, two_hourly, due_at + 2 * HOUR, NOW)
+        assert claim(schedule.id, process_model.id, due_at, two_hourly, due_at + 2 * HOUR, NOW)
 
     def test_a_run_time_another_scheduler_moved_on_during_this_pass_is_not_started_early(
         self, app: Flask, with_db_and_bpmn_file_cleanup: None, frozen_clock: None
@@ -440,12 +463,19 @@ class TestProcessModelSchedules(BaseTest):
         assert response.status_code == 201
         assert self._schedule(process_model).bpmn_timer_expression == TIMER
 
-        response = client.put(url, headers=headers, json={"primary_file_name": "other.bpmn"})
-        assert response.status_code == 400
-        assert "Cannot make other.bpmn the primary file" in response.json()["message"]
-        reloaded = ProcessModelService.get_process_model(process_model.id)
-        assert (reloaded.primary_file_name, reloaded.primary_process_id) == ("cycle_timer.bpmn", "cycle_timer")
-        assert self._schedule(process_model).bpmn_timer_expression == TIMER
+        # Refused, with or without the process id, and nothing else in the request is saved.
+        for primary in (
+            {"primary_file_name": "other.bpmn"},
+            {"primary_file_name": "other.bpmn", "primary_process_id": "other_process"},
+        ):
+            extraction_paths = [{"key": "k", "path": "p"}]
+            response = client.put(url, headers=headers, json={**primary, "metadata_extraction_paths": extraction_paths})
+            assert response.status_code == 400
+            assert "Cannot make other.bpmn the primary file" in response.json()["message"]
+            reloaded = ProcessModelService.get_process_model(process_model.id)
+            assert (reloaded.primary_file_name, reloaded.primary_process_id) == ("cycle_timer.bpmn", "cycle_timer")
+            assert reloaded.metadata_extraction_paths != extraction_paths
+            assert self._schedule(process_model).bpmn_timer_expression == TIMER
 
         shutil.copy(
             self.get_test_data_file_full_path("terminate-end-event.bpmn", "terminate_end_event"),
@@ -554,6 +584,11 @@ class TestProcessModelSchedules(BaseTest):
         getcwd.assert_not_called()
         with pytest.raises(ProcessModelScheduleError, match="not a string"):
             ProcessModelScheduleService.parse_cycle("3600")
+        # Too big for the 32-bit columns.
+        with pytest.raises(ProcessModelScheduleError, match="repeats more than"):
+            ProcessModelScheduleService.parse_cycle('"R2147483648/2020-01-01T00:00:00Z/PT1H"')
+        with pytest.raises(ProcessModelScheduleError, match="duration is longer than"):
+            ProcessModelScheduleService.parse_cycle('"R/2020-01-01T00:00:00Z/P24856D"')
 
     def test_a_utc_time_with_z_is_read_on_every_python_version(self, app: Flask) -> None:
         # datetime.fromisoformat reads a Z only from Python 3.11 on.

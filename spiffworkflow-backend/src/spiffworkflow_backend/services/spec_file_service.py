@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import copy
 import os
 import shutil
 from datetime import datetime
@@ -183,6 +184,25 @@ class SpecFileService(FileSystemService):
                 f"Process '{primary.identifier}' has {len(cycles)} start events with a cycle timer ({', '.join(cycles)})."
                 " A process model can run on only one schedule, so its primary process may have at most one."
             )
+
+    @classmethod
+    def assert_valid_primary(
+        cls, process_model_info: ProcessModelInfo, primary_file_name: str, primary_process_id: str | None
+    ) -> None:
+        """Check, before saving it, that this primary file and process could run on one schedule."""
+        candidate = copy.copy(process_model_info)
+        candidate.primary_file_name = primary_file_name
+        candidate.primary_process_id = primary_process_id
+        if not os.path.exists(cls.full_file_path(candidate, primary_file_name)):
+            # The file can be added later: saving it runs the same check.
+            return
+        binary_data = cls.get_data(candidate, primary_file_name)
+        cls.validate_bpmn_xml(primary_file_name, binary_data)
+        references = cls.get_references_for_file_contents(candidate, primary_file_name, binary_data)
+        primary_process_ref = next(
+            (ref for ref in references if ref.prop_is_true("is_primary") and ref.prop_is_true("is_executable")), None
+        )
+        cls._assert_at_most_one_start_timer_cycle(candidate, primary_file_name, primary_process_ref, references)
 
     @classmethod
     def validate_bpmn_xml(cls, file_name: str, binary_data: bytes) -> None:

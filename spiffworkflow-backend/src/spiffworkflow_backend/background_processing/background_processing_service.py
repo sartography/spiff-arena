@@ -103,20 +103,23 @@ class BackgroundProcessingService:
         ]
         for schedule_id, identifier, due_at, expression, next_run_at in runs:
             try:
-                if not cls._claim_scheduled_run(schedule_id, due_at, expression, next_run_at, now):
+                if not cls._claim_scheduled_run(schedule_id, identifier, due_at, expression, next_run_at, now):
                     continue
                 process_instance = cls._start_scheduled_process_model_run(identifier, due_at)
+                db.session.flush()
+                # Read before the commit expires the instance, which could then be deleted before it is queued.
+                process_instance_id = process_instance.id if process_instance is not None else None
                 db.session.commit()
             except Exception:
                 # This run time is missed; the other schedules go on.
                 current_app.logger.exception(f"Failed to start the scheduled run of '{identifier}'")
                 db.session.rollback()
                 continue
-            if process_instance is not None:
-                cls._queue_scheduled_process_instance(process_instance)
+            if process_instance is not None and process_instance_id is not None:
+                cls._queue_scheduled_process_instance(process_instance, process_instance_id)
 
     @classmethod
-    def _queue_scheduled_process_instance(cls, process_instance: ProcessInstanceModel) -> None:
+    def _queue_scheduled_process_instance(cls, process_instance: ProcessInstanceModel, process_instance_id: int) -> None:
         """With celery, run the new instance now; otherwise, or if this fails, the not-started poll runs it.
 
         That poll waits until an instance is a minute old, so without this a run would start a minute or two late.
@@ -125,21 +128,27 @@ class BackgroundProcessingService:
             queue_process_instance_if_appropriate(process_instance)
         except Exception:
             current_app.logger.exception(
-                f"Failed to queue process instance {process_instance.id}; the not-started poll will run it."
+                f"Failed to queue process instance {process_instance_id}; the not-started poll will run it."
             )
 
     @classmethod
     def _claim_scheduled_run(
-        cls, schedule_id: int, due_at: int | None, expression: str | None, next_run_at: int | None, now: int
+        cls,
+        schedule_id: int,
+        identifier: str,
+        due_at: int | None,
+        expression: str | None,
+        next_run_at: int | None,
+        now: int,
     ) -> bool:
         """Move the schedule past this run time, unless another scheduler already did; True if this one did.
 
         Every app process may run a scheduler, so this conditional update decides which one starts the run. It also
-        requires the timer expression that next_run_at was computed from: if a sync changed the timer, the claim fails
-        and the next poll claims the run time on the new timer.
+        requires the timer expression that next_run_at was computed from, and the model identifier the run starts: if a
+        sync changed the timer or a move renamed the model, the claim fails and the next poll claims the run time.
         """
         claimed = ProcessModelScheduleModel.query.filter_by(
-            id=schedule_id, next_run_at_in_seconds=due_at, bpmn_timer_expression=expression
+            id=schedule_id, process_model_identifier=identifier, next_run_at_in_seconds=due_at, bpmn_timer_expression=expression
         ).update(
             {"next_run_at_in_seconds": next_run_at, "updated_at_in_seconds": now},
             synchronize_session=False,
