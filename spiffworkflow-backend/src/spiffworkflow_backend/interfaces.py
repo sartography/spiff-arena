@@ -1,19 +1,12 @@
 from __future__ import annotations
 
-import sys
 from typing import TYPE_CHECKING
 from typing import NewType
+from typing import NotRequired
 from typing import TypedDict
 
 from spiffworkflow_backend.models.permission_assignment import PermissionAssignmentModel
 from spiffworkflow_backend.models.user_group_assignment_waiting import UserGroupAssignmentWaitingModel
-
-if sys.version_info < (3, 11):
-    from typing_extensions import NotRequired
-    from typing_extensions import TypedDict
-else:
-    from typing import NotRequired
-    from typing import TypedDict
 
 if TYPE_CHECKING:
     from spiffworkflow_backend.models.process_group import ProcessGroup

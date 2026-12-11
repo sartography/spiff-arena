@@ -653,7 +653,7 @@ class BaseTest:
         return os.path.join(current_app.instance_path, "..", "..", "tests", "files", *args)
 
     def set_timer_event_to_new_time(self, task_model: TaskModel, timedelta_args: dict) -> None:
-        new_time = datetime.datetime.now(datetime.timezone.utc) - datetime.timedelta(**timedelta_args)
+        new_time = datetime.datetime.now(datetime.UTC) - datetime.timedelta(**timedelta_args)
         new_time_formatted = new_time.isoformat()
 
         new_properties_json = copy.copy(task_model.properties_json)

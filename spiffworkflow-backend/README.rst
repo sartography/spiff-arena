@@ -65,7 +65,7 @@ Rules live in ``ast-grep/rules`` with tests in ``ast-grep/rule-tests``.
 Requirements
 ------------
 
-* Python 3.10+
+* Python 3.11+
 * UV
 
 

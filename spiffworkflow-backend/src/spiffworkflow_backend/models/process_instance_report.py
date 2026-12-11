@@ -1,16 +1,10 @@
 from __future__ import annotations
 
-import sys
 import typing
 from dataclasses import dataclass
 from typing import Any
-
-if sys.version_info < (3, 11):
-    from typing_extensions import NotRequired
-    from typing_extensions import TypedDict
-else:
-    from typing import NotRequired
-    from typing import TypedDict
+from typing import NotRequired
+from typing import TypedDict
 
 from sqlalchemy import ForeignKey
 from sqlalchemy.orm import relationship

@@ -162,7 +162,7 @@ class TestProcessInstanceService(BaseTest):
         assert not (
             ProcessInstanceService.waiting_event_can_be_skipped(
                 pending_event,
-                datetime.datetime.now(datetime.timezone.utc),
+                datetime.datetime.now(datetime.UTC),
             )
         )
 

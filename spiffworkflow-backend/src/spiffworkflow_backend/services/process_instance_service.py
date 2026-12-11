@@ -6,8 +6,8 @@ import time
 from collections.abc import Generator
 from contextlib import nullcontext
 from contextlib import suppress
+from datetime import UTC
 from datetime import datetime
-from datetime import timezone
 from hashlib import sha256
 from typing import Any
 from urllib.parse import quote
@@ -120,9 +120,7 @@ class ProcessInstanceService:
         try:
             # this is only called from create_process_instance so no need to worry about process instance migrations
             runtime = ProcessInstanceRuntime(process_instance_model)
-            start_configuration = WorkflowService.next_start_event_configuration(
-                runtime.bpmn_process_instance, datetime.now(timezone.utc)
-            )
+            start_configuration = WorkflowService.next_start_event_configuration(runtime.bpmn_process_instance, datetime.now(UTC))
         except Exception:
             start_configuration = None
 
@@ -506,7 +504,7 @@ class ProcessInstanceService:
     @classmethod
     def all_waiting_events_can_be_skipped(cls, waiting_events: list[dict[str, Any]]) -> bool:
         for waiting_event in waiting_events:
-            if not cls.waiting_event_can_be_skipped(waiting_event, datetime.now(timezone.utc)):
+            if not cls.waiting_event_can_be_skipped(waiting_event, datetime.now(UTC)):
                 return False
         return True
 
