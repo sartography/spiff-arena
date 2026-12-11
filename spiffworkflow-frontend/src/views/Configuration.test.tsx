@@ -49,44 +49,17 @@ const selectedTabs = () =>
     .filter((tab) => tab.getAttribute('aria-selected') === 'true')
     .map((tab) => tab.textContent);
 
+const reportsTab = [
+  {
+    label: 'Reports',
+    page: '/reports',
+    display_location: 'configuration_tab_item',
+  },
+];
+
 describe('Configuration', () => {
-  it('selects the Schedules tab for a user who can see only that tab', () => {
+  it('opens the only tab a user who can read schedules can see', async () => {
     // Support users can read schedules but not secrets or authentications.
-    ability.update([
-      { action: 'GET', subject: '/v1.0/process-model-schedules' },
-    ]);
-
-    renderAt('/configuration/schedules');
-
-    const tabs = screen.getAllByRole('tab');
-    expect(tabs.map((tab) => tab.textContent)).toEqual(['schedules']);
-    expect(tabs[0]).toHaveAttribute('aria-selected', 'true');
-    expect(screen.getByText('schedule list')).toBeInTheDocument();
-  });
-
-  it('selects the tab for the page when the user can see every tab', () => {
-    ability.update([
-      { action: 'GET', subject: 'all' },
-      { action: 'manage', subject: 'all' },
-    ]);
-
-    renderAt('/configuration/authentications', [
-      {
-        label: 'Reports',
-        page: '/reports',
-        display_location: 'configuration_tab_item',
-      },
-    ]);
-    expect(screen.getAllByRole('tab').map((tab) => tab.textContent)).toEqual([
-      'secrets',
-      'authentications',
-      'schedules',
-      'Reports',
-    ]);
-    expect(selectedTabs()).toEqual(['authentications']);
-  });
-
-  it('opens the first tab the user can see', async () => {
     ability.update([
       { action: 'GET', subject: '/v1.0/process-model-schedules' },
     ]);
@@ -94,28 +67,27 @@ describe('Configuration', () => {
     renderAt('/configuration');
 
     expect(await screen.findByText('schedule list')).toBeInTheDocument();
+    expect(screen.getAllByRole('tab').map((tab) => tab.textContent)).toEqual([
+      'schedules',
+    ]);
     expect(selectedTabs()).toEqual(['schedules']);
   });
 
-  it('selects the Secrets tab on a secret page', () => {
+  it.each([
+    ['/configuration/authentications', 'authentications'],
+    ['/configuration/secrets/new', 'secrets'],
+    ['/configuration/extension/reports', 'Reports'],
+  ])('on %s, selects the %s tab', (path, tab) => {
     ability.update([{ action: 'manage', subject: 'all' }]);
 
-    renderAt('/configuration/secrets/new');
+    renderAt(path, reportsTab);
 
-    expect(selectedTabs()).toEqual(['secrets']);
-  });
-
-  it('selects an extension tab on its page', () => {
-    ability.update([{ action: 'manage', subject: 'all' }]);
-
-    renderAt('/configuration/extension/reports', [
-      {
-        label: 'Reports',
-        page: '/reports',
-        display_location: 'configuration_tab_item',
-      },
+    expect(screen.getAllByRole('tab').map((t) => t.textContent)).toEqual([
+      'secrets',
+      'authentications',
+      'schedules',
+      'Reports',
     ]);
-
-    expect(selectedTabs()).toEqual(['Reports']);
+    expect(selectedTabs()).toEqual([tab]);
   });
 });
