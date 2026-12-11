@@ -18,6 +18,8 @@ from spiffworkflow_backend.models.process_caller_relationship import ProcessCall
 
 # Reference.properties key for the cycle timer expressions on a process's own start events (a list, usually empty).
 START_TIMER_CYCLES_PROPERTY = "start_timer_cycles"
+# Reference.properties key for the ids of a process's own start events with no trigger (a list).
+PLAIN_START_EVENTS_PROPERTY = "plain_start_events"
 
 
 class ReferenceNotFoundError(Exception):

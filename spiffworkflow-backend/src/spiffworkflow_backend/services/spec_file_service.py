@@ -16,6 +16,7 @@ from spiffworkflow_backend.models.file import File
 from spiffworkflow_backend.models.file import FileType
 from spiffworkflow_backend.models.file import Reference
 from spiffworkflow_backend.models.message_triggerable_process_model import MessageTriggerableProcessModel
+from spiffworkflow_backend.models.reference_cache import PLAIN_START_EVENTS_PROPERTY
 from spiffworkflow_backend.models.reference_cache import START_TIMER_CYCLES_PROPERTY
 from spiffworkflow_backend.models.reference_cache import ReferenceCacheModel
 from spiffworkflow_backend.models.user import UserModel
@@ -96,6 +97,7 @@ class SpecFileService(FileSystemService):
         start_messages = []
         called_element_ids = []
         start_timer_cycles: list[str] = []
+        plain_start_events: list[str] = []
         if file_type.value == FileType.bpmn.value:
             parser.add_bpmn_xml(ProcessModelService.get_etree_from_xml_bytes(binary_data))
             parser_type = "process"
@@ -125,6 +127,10 @@ class SpecFileService(FileSystemService):
                         namespaces={"bpmn": "http://www.omg.org/spec/BPMN/20100524/MODEL"},
                     )
                 ]
+                plain_start_events = sub_parser.node.xpath(
+                    "./bpmn:startEvent[not(*[contains(local-name(), 'ventDefinition')])]/@id",
+                    namespaces={"bpmn": "http://www.omg.org/spec/BPMN/20100524/MODEL"},
+                )
 
             references.append(
                 Reference(
@@ -157,33 +163,35 @@ class SpecFileService(FileSystemService):
                         "has_lanes": has_lanes,
                         "is_executable": is_executable,
                         START_TIMER_CYCLES_PROPERTY: start_timer_cycles,
+                        PLAIN_START_EVENTS_PROPERTY: plain_start_events,
                     },
                 )
             )
         return references
 
     @classmethod
-    def _assert_at_most_one_start_timer_cycle(
+    def _assert_primary_can_be_scheduled(
         cls,
         process_model_info: ProcessModelInfo,
         file_name: str,
         primary_process_ref: Reference | None,
         references: list[Reference],
     ) -> None:
-        """A process model runs on one schedule, so its primary process may start with at most one cycle timer."""
+        """A primary process with a cycle timer must have only that one, and no start event with no trigger."""
         primary = primary_process_ref
         if primary is None and file_name == (process_model_info.primary_file_name or file_name):
             # The file has no primary process, but becomes the primary file (or is it), so its first executable
             # process becomes the primary process (see update_file).
-            primary = next((ref for ref in references if ref.type == "process" and ref.prop_is_true("is_executable")), None)
+            primary = cls._first_executable_process(references)
         if primary is None:
             return
-        cycles = primary.properties.get(START_TIMER_CYCLES_PROPERTY) or []
-        if len(cycles) > 1:
-            raise ProcessModelFileInvalidError(
-                f"Process '{primary.identifier}' has {len(cycles)} start events with a cycle timer ({', '.join(cycles)})."
-                " A process model can run on only one schedule, so its primary process may have at most one."
-            )
+        problem = ProcessModelScheduleService.schedule_problem(primary)
+        if problem is not None:
+            raise ProcessModelFileInvalidError(f"Process '{primary.identifier}' {problem}.")
+
+    @classmethod
+    def _first_executable_process(cls, references: list[Reference]) -> Reference | None:
+        return next((ref for ref in references if ref.type == "process" and ref.prop_is_true("is_executable")), None)
 
     @classmethod
     def assert_valid_primary(
@@ -202,7 +210,7 @@ class SpecFileService(FileSystemService):
         primary_process_ref = next(
             (ref for ref in references if ref.prop_is_true("is_primary") and ref.prop_is_true("is_executable")), None
         )
-        cls._assert_at_most_one_start_timer_cycle(candidate, primary_file_name, primary_process_ref, references)
+        cls._assert_primary_can_be_scheduled(candidate, primary_file_name, primary_process_ref, references)
 
     @classmethod
     def validate_bpmn_xml(cls, file_name: str, binary_data: bytes) -> None:
@@ -232,16 +240,16 @@ class SpecFileService(FileSystemService):
         primary_process_ref = next(
             (ref for ref in references if ref.prop_is_true("is_primary") and ref.prop_is_true("is_executable")), None
         )
-        cls._assert_at_most_one_start_timer_cycle(process_model_info, file_name, primary_process_ref, references)
+        cls._assert_primary_can_be_scheduled(process_model_info, file_name, primary_process_ref, references)
+        if primary_process_ref is None:
+            # If no valid primary process is defined, default to the first executable process in the file.
+            fallback = cls._first_executable_process(references)
+            if fallback is not None:
+                fallback.set_prop("is_primary", True)
 
         cls.clear_caches_for_item(file_name=file_name, process_model_info=process_model_info)
         all_called_element_ids: set[str] = set()
         for ref in references:
-            # If no valid primary process is defined, default to the first process in the
-            # updated file.
-            if not primary_process_ref and ref.type == "process" and ref.prop_is_true("is_executable"):
-                ref.set_prop("is_primary", True)
-
             if ref.prop_is_true("is_primary"):
                 update_hash = {}
                 if not process_model_info.primary_file_name:

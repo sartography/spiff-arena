@@ -18,6 +18,7 @@ from sqlalchemy.exc import IntegrityError
 
 from spiffworkflow_backend.models.db import db
 from spiffworkflow_backend.models.process_model_schedule import ProcessModelScheduleModel
+from spiffworkflow_backend.models.reference_cache import PLAIN_START_EVENTS_PROPERTY
 from spiffworkflow_backend.models.reference_cache import START_TIMER_CYCLES_PROPERTY
 from spiffworkflow_backend.models.reference_cache import Reference
 from spiffworkflow_backend.services.file_system_service import FileSystemService
@@ -49,18 +50,13 @@ class ProcessModelScheduleService:
             if ref.prop_is_true("is_primary"):
                 primary_files.setdefault(ref.relative_location, []).append(ref.file_name)
                 cycles = ref.properties.get(START_TIMER_CYCLES_PROPERTY) or []
-                if len(cycles) == 1:
-                    expressions[ref.relative_location] = cycles[0]
-                elif len(cycles) > 1:
-                    # Saving such a file is refused (SpecFileService), but one can arrive through git.
+                problem = cls.schedule_problem(ref)
+                if problem is not None:
+                    # Saving such a file is refused, but one can arrive through git.
                     expressions[ref.relative_location] = None
-                    failures.append(
-                        (
-                            ref.relative_location,
-                            f"Not scheduling its runs: its primary process has {len(cycles)} start events with a cycle"
-                            f" timer ({', '.join(cycles)}), and a process model can run on only one schedule",
-                        )
-                    )
+                    failures.append((ref.relative_location, f"Not scheduling its runs: its primary process {problem}"))
+                elif cycles:
+                    expressions[ref.relative_location] = cycles[0]
         for process_model_identifier, file_names in primary_files.items():
             if len(file_names) > 1:
                 expressions[process_model_identifier] = None
@@ -178,6 +174,24 @@ class ProcessModelScheduleService:
         return max(times) >= since
 
     @classmethod
+    def schedule_problem(cls, primary: Reference) -> str | None:
+        """Why the runs of this primary process cannot be scheduled, or None if they can (or it has no cycle timer)."""
+        cycles = primary.properties.get(START_TIMER_CYCLES_PROPERTY) or []
+        if len(cycles) > 1:
+            return (
+                f"has {len(cycles)} start events with a cycle timer ({', '.join(cycles)}). A process model can run on only"
+                " one schedule, so its primary process may have at most one"
+            )
+        plain_starts = primary.properties.get(PLAIN_START_EVENTS_PROPERTY) or []
+        if cycles and plain_starts:
+            # A scheduled run would start from it, and the timer's branch would never run.
+            return (
+                f"has a start event with a cycle timer and one with no trigger ({', '.join(plain_starts)})."
+                " A scheduled run would take the one with no trigger, so the primary process may not have both"
+            )
+        return None
+
+    @classmethod
     def parse_cycle(cls, expression: str) -> tuple[int | None, int, int]:
         """Read a quoted timeCycle value and return (max runs or None, start in epoch seconds, interval in seconds)."""
         # A literal, never evaluated: whoever can edit a model must not run code by saving it.
@@ -188,6 +202,9 @@ class ProcessModelScheduleService:
         if not isinstance(evaluated, str):
             raise ProcessModelScheduleError(f"it is {evaluated!r}, not a string")
         repetitions, start, duration = TimerEventDefinition.parse_iso_recurring_interval(cls._utc_offset_for_z(evaluated))
+        if duration.total_seconds() != int(duration.total_seconds()):
+            # Stored in whole seconds: a fraction would make the runs drift from the written times.
+            raise ProcessModelScheduleError("its duration is not a whole number of seconds")
         interval_in_seconds = int(duration.total_seconds())
         if interval_in_seconds <= 0:
             raise ProcessModelScheduleError("its duration is not positive")

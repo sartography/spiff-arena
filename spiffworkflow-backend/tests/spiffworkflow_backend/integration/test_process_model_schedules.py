@@ -50,6 +50,31 @@ CYCLE_MODEL = "test_group/cycle-timer"
 CYCLE_FILES = {"process_model_source_directory": "cycle-timer", "primary_file_name": "cycle_timer.bpmn"}
 IMPORT_URL = "https://github.com/example/repo/tree/main/models/cycle-timer"
 
+TWO_PROCESSES_BPMN = b"""<?xml version="1.0" encoding="UTF-8"?>
+<bpmn:definitions xmlns:bpmn="http://www.omg.org/spec/BPMN/20100524/MODEL" id="Definitions_two"
+    targetNamespace="http://bpmn.io/schema/bpmn">
+  <bpmn:process id="first_process" isExecutable="true">
+    <bpmn:startEvent id="first_start">
+      <bpmn:timerEventDefinition id="first_timer">
+        <bpmn:timeCycle>"R/2020-01-01T00:00:00Z/P1D"</bpmn:timeCycle>
+      </bpmn:timerEventDefinition>
+    </bpmn:startEvent>
+  </bpmn:process>
+  <bpmn:process id="last_process" isExecutable="true">
+    <bpmn:startEvent id="last_start_a">
+      <bpmn:timerEventDefinition id="last_timer_a">
+        <bpmn:timeCycle>"R/2020-01-01T00:00:00Z/PT1H"</bpmn:timeCycle>
+      </bpmn:timerEventDefinition>
+    </bpmn:startEvent>
+    <bpmn:startEvent id="last_start_b">
+      <bpmn:timerEventDefinition id="last_timer_b">
+        <bpmn:timeCycle>"R/2020-01-01T00:00:00Z/PT2H"</bpmn:timeCycle>
+      </bpmn:timerEventDefinition>
+    </bpmn:startEvent>
+  </bpmn:process>
+</bpmn:definitions>
+"""
+
 
 @pytest.fixture()
 def frozen_clock() -> Generator[None, None, None]:
@@ -311,7 +336,7 @@ class TestProcessModelSchedules(BaseTest):
         assert [s.process_model_identifier for s in ProcessModelScheduleModel.query.all()] == [unparsed.id]
         assert self._schedule(unparsed).next_run_at_in_seconds == next_run_at
 
-    @pytest.mark.parametrize("change", ["primary_process_in_two_files", "two_cycle_timers_from_git"])
+    @pytest.mark.parametrize("change", ["primary_process_in_two_files", "two_cycle_timers_from_git", "plain_start_from_git"])
     def test_a_model_that_cannot_be_one_schedule_is_not_scheduled(
         self, app: Flask, with_db_and_bpmn_file_cleanup: None, change: str
     ) -> None:
@@ -324,7 +349,7 @@ class TestProcessModelSchedules(BaseTest):
                 file.write(bpmn)
         else:
             with open(bpmn_path, "wb") as file:
-                file.write(self._with_second_cycle_timer(bpmn))
+                file.write(self._with_second_cycle_timer(bpmn, plain=change == "plain_start_from_git"))
 
         # Not a cache failure: the files were read fine, and a save must not answer 500 because of the timer.
         assert DataSetupService.refresh_single_process_model_cache(process_model.id) == []
@@ -436,11 +461,12 @@ class TestProcessModelSchedules(BaseTest):
         headers = self.logged_in_headers(with_super_admin_user)
         original = SpecFileService.get_data(process_model, "cycle_timer.bpmn")
 
-        response = self._save_file(client, headers, process_model, self._with_second_cycle_timer(original))
-        assert response.status_code == 400
-        assert "at most one" in response.json()["message"]
-        assert SpecFileService.get_data(process_model, "cycle_timer.bpmn") == original
-        assert self._schedule(process_model).bpmn_timer_expression == TIMER
+        for plain, message in ((False, "at most one"), (True, "may not have both")):
+            response = self._save_file(client, headers, process_model, self._with_second_cycle_timer(original, plain=plain))
+            assert response.status_code == 400
+            assert message in response.json()["message"]
+            assert SpecFileService.get_data(process_model, "cycle_timer.bpmn") == original
+            assert self._schedule(process_model).bpmn_timer_expression == TIMER
 
         # Unquoted, the timer is not a string, so it is not scheduled; the save still succeeds.
         response = self._save_file(client, headers, process_model, original.replace(TIMER.encode(), TIMER.strip('"').encode()))
@@ -476,6 +502,15 @@ class TestProcessModelSchedules(BaseTest):
             assert (reloaded.primary_file_name, reloaded.primary_process_id) == ("cycle_timer.bpmn", "cycle_timer")
             assert reloaded.metadata_extraction_paths != extraction_paths
             assert self._schedule(process_model).bpmn_timer_expression == TIMER
+
+        # A primary file without the current primary process: its first executable process becomes primary, and is
+        # the one checked.
+        response = client.post(f"{url}/files", files=[("file", ("two_processes.bpmn", TWO_PROCESSES_BPMN))], headers=headers)
+        assert response.status_code == 201
+        response = client.put(url, headers=headers, json={"primary_file_name": "two_processes.bpmn"})
+        assert response.status_code == 200
+        assert response.json()["primary_process_id"] == "first_process"
+        assert self._schedule(process_model).bpmn_timer_expression == '"R/2020-01-01T00:00:00Z/P1D"'
 
         shutil.copy(
             self.get_test_data_file_full_path("terminate-end-event.bpmn", "terminate_end_event"),
@@ -587,6 +622,8 @@ class TestProcessModelSchedules(BaseTest):
         # Too big for the 32-bit columns.
         with pytest.raises(ProcessModelScheduleError, match="repeats more than"):
             ProcessModelScheduleService.parse_cycle('"R2147483648/2020-01-01T00:00:00Z/PT1H"')
+        with pytest.raises(ProcessModelScheduleError, match="not a whole number of seconds"):
+            ProcessModelScheduleService.parse_cycle('"R/2020-01-01T00:00:00Z/PT30.5S"')
         with pytest.raises(ProcessModelScheduleError, match="duration is longer than"):
             ProcessModelScheduleService.parse_cycle('"R/2020-01-01T00:00:00Z/P24856D"')
 
@@ -667,20 +704,26 @@ class TestProcessModelSchedules(BaseTest):
         self._rewrite(process_model, self._removed_timer, "<!-- timer -->")
 
     @staticmethod
-    def _with_second_cycle_timer(bpmn: bytes) -> bytes:
-        second = b"""<bpmn:startEvent id="StartEvent_daily">
-      <bpmn:outgoing>Flow_daily</bpmn:outgoing>
+    def _with_second_cycle_timer(bpmn: bytes, plain: bool = False) -> bytes:
+        """Add a second start event: a daily cycle timer, or with plain, one with no trigger."""
+        timer = b"""
       <bpmn:timerEventDefinition id="TimerEventDefinition_daily">
         <bpmn:timeCycle xsi:type="bpmn:tFormalExpression">"R/2020-01-01T00:00:00Z/P1D"</bpmn:timeCycle>
-      </bpmn:timerEventDefinition>
+      </bpmn:timerEventDefinition>"""
+        second = (
+            b"""<bpmn:startEvent id="StartEvent_daily">
+      <bpmn:outgoing>Flow_daily</bpmn:outgoing>"""
+            + (b"" if plain else timer)
+            + b"""
     </bpmn:startEvent>
     <bpmn:sequenceFlow id="Flow_daily" sourceRef="StartEvent_daily" targetRef="Activity_set_version" />
     <bpmn:startEvent id="StartEvent_hourly">"""
+        )
         changed = bpmn.replace(b'<bpmn:startEvent id="StartEvent_hourly">', second).replace(
             b"<bpmn:incoming>Flow_start_to_script</bpmn:incoming>",
             b"<bpmn:incoming>Flow_start_to_script</bpmn:incoming>\n      <bpmn:incoming>Flow_daily</bpmn:incoming>",
         )
-        assert changed.count(b"<bpmn:timeCycle") == 2
+        assert changed.count(b"<bpmn:timeCycle") == (1 if plain else 2)
         return changed
 
     def _full_refresh_with(self, change_while_it_runs: Callable[[], None]) -> None:
