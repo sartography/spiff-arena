@@ -426,7 +426,8 @@ export interface ProcessModelSchedule {
   interval_in_seconds: number;
   next_run_at_in_seconds: number | null;
   last_process_instance: {
-    id: number;
+    // The guid when the backend hides numeric ids; null for an instance without one.
+    id: number | string | null;
     status: string;
     start_in_seconds: number | null;
   } | null;

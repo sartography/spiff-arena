@@ -96,7 +96,7 @@ export default function ProcessModelScheduleList() {
                     />
                   </TableCell>
                   <TableCell>
-                    {lastInstance ? (
+                    {lastInstance && lastInstance.id !== null ? (
                       <>
                         <Link
                           to={processInstanceShowPagePath(
@@ -110,6 +110,9 @@ export default function ProcessModelScheduleList() {
                         ({lastInstance.status})
                       </>
                     ) : null}
+                    {lastInstance && lastInstance.id === null
+                      ? lastInstance.status
+                      : null}
                   </TableCell>
                 </TableRow>
               );

@@ -12,6 +12,7 @@ person who started it, and does not change its schedule.
 """
 
 import math
+import re
 import time
 from collections.abc import Iterable
 
@@ -158,13 +159,23 @@ class ProcessModelScheduleService:
         evaluated = cls._script_engine().environment.evaluate(expression, {})
         if not isinstance(evaluated, str):
             raise ProcessModelScheduleError(f"it evaluates to {evaluated!r}, not a string")
-        repetitions, start, duration = TimerEventDefinition.parse_iso_recurring_interval(evaluated)
+        repetitions, start, duration = TimerEventDefinition.parse_iso_recurring_interval(cls._utc_offset_for_z(evaluated))
         interval_in_seconds = int(duration.total_seconds())
         if interval_in_seconds <= 0:
             raise ProcessModelScheduleError("its duration is not positive")
         # The parser gives -1 for a timer with no repetition count ("R/..."), which repeats forever.
         max_runs = None if repetitions == -1 else repetitions
         return max_runs, int(start.timestamp()), interval_in_seconds
+
+    @classmethod
+    def _utc_offset_for_z(cls, expression: str) -> str:
+        """Write a time's Z suffix as +00:00 (2026-11-09T00:00:00Z -> 2026-11-09T00:00:00+00:00).
+
+        The parser reads times with datetime.fromisoformat, which reads a Z only from Python 3.11 on. A Z follows the
+        last digit of a time and ends its part of the expression (parts are split by / or --); a duration such as
+        PT1H has no digit before its end.
+        """
+        return re.sub(r"(\d)[Zz](?=/|--|$)", r"\1+00:00", expression)
 
     @classmethod
     def _script_engine(cls) -> CustomBpmnScriptEngine:

@@ -97,13 +97,14 @@ class BackgroundProcessingService:
                 schedule.id,
                 schedule.process_model_identifier,
                 schedule.next_run_at_in_seconds,
+                schedule.bpmn_timer_expression,
                 ProcessModelScheduleService.next_run_after(schedule, now),
             )
             for schedule in due
         ]
-        for schedule_id, identifier, due_at, next_run_at in runs:
+        for schedule_id, identifier, due_at, expression, next_run_at in runs:
             try:
-                if not cls._claim_scheduled_run(schedule_id, due_at, next_run_at, now):
+                if not cls._claim_scheduled_run(schedule_id, due_at, expression, next_run_at, now):
                     continue
                 cls._start_scheduled_process_model_run(identifier, due_at)
                 db.session.commit()
@@ -114,13 +115,21 @@ class BackgroundProcessingService:
                 db.session.rollback()
 
     @classmethod
-    def _claim_scheduled_run(cls, schedule_id: int, due_at: int | None, next_run_at: int | None, now: int) -> bool:
+    def _claim_scheduled_run(
+        cls, schedule_id: int, due_at: int | None, expression: str | None, next_run_at: int | None, now: int
+    ) -> bool:
         """Move the schedule past this run time, unless another scheduler already did; True if this one did.
 
         Every app process may run a scheduler, so only the one whose update changes the row starts the run. Claiming
         before starting means a run time is never started twice; if the start then fails, that run time is missed.
+
+        The claim also requires the timer expression read with the run time: next_run_at was computed from it, and a
+        sync that changed the timer since may have stored the same run time on a different grid. Such a claim fails,
+        and the next poll reads the new schedule and claims its run time then, so no run time of it is lost.
         """
-        claimed = ProcessModelScheduleModel.query.filter_by(id=schedule_id, next_run_at_in_seconds=due_at).update(
+        claimed = ProcessModelScheduleModel.query.filter_by(
+            id=schedule_id, next_run_at_in_seconds=due_at, bpmn_timer_expression=expression
+        ).update(
             {"next_run_at_in_seconds": next_run_at, "updated_at_in_seconds": now},
             synchronize_session=False,
         )

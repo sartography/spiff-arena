@@ -171,8 +171,9 @@ def process_model_update(
         SpecFileService.update_file(process_model, process_model.primary_file_name, primary_file_contents)
 
     # Which process is primary decides the model's schedule, if its start event is a cycle timer.
+    refresh_failures: list = []
     if "primary_file_name" in body_filtered or "primary_process_id" in body_filtered:
-        DataSetupService.refresh_single_process_model_cache(process_model.id)
+        refresh_failures = DataSetupService.refresh_single_process_model_cache(process_model.id)
 
     GitService.commit_on_save(f"User: {g.user.username} updated process model {process_model_identifier}")
 
@@ -185,6 +186,15 @@ def process_model_update(
             current_app.logger.error(
                 f"Failed to trigger metadata backfill for process model {process_model_identifier}: {str(ex)}"
             )
+
+    if refresh_failures:
+        # The model is saved, but its caches, including its schedule, may still follow the old primary process.
+        details = "; ".join(f"{location}: {error}" for location, error in refresh_failures)
+        raise ApiError(
+            error_code="process_model_cache_refresh_failed",
+            message=f"Saved {process_model_identifier} but could not refresh its cache: {details}",
+            status_code=500,
+        )
 
     return process_model.to_dict()
 

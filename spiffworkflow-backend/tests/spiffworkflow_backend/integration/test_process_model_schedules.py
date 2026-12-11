@@ -13,6 +13,7 @@ from starlette.testclient import TestClient
 
 from spiffworkflow_backend.background_processing.background_processing_service import BackgroundProcessingService
 from spiffworkflow_backend.models.db import db
+from spiffworkflow_backend.models.process_instance import HIDE_NUMERIC_IDS_CONFIG_KEY
 from spiffworkflow_backend.models.process_instance import ProcessInstanceModel
 from spiffworkflow_backend.models.process_instance import ProcessInstanceStatus
 from spiffworkflow_backend.models.process_instance_queue import ProcessInstanceQueueModel
@@ -598,9 +599,32 @@ class TestProcessModelSchedules(BaseTest):
         assert due_at is not None
         now = round(time.time())
 
-        assert BackgroundProcessingService._claim_scheduled_run(schedule.id, due_at, due_at + HOUR, now)
-        assert not BackgroundProcessingService._claim_scheduled_run(schedule.id, due_at, due_at + HOUR, now)
+        expression = schedule.bpmn_timer_expression
+
+        assert BackgroundProcessingService._claim_scheduled_run(schedule.id, due_at, expression, due_at + HOUR, now)
+        assert not BackgroundProcessingService._claim_scheduled_run(schedule.id, due_at, expression, due_at + HOUR, now)
         assert self._schedule(process_model).next_run_at_in_seconds == due_at + HOUR
+
+    def test_a_claim_computed_from_a_timer_that_changed_since_is_refused(
+        self, app: Flask, with_db_and_bpmn_file_cleanup: None, frozen_clock: None
+    ) -> None:
+        process_model = self._load_cycle_model()
+        old_expression = self._schedule(process_model).bpmn_timer_expression
+        self._rewrite(process_model, '"R/2020-01-01T00:00:00Z/PT1H"', '"R/2020-01-01T00:00:00Z/PT2H"')
+        DataSetupService.refresh_single_process_model_cache(process_model.id)
+        schedule = self._schedule(process_model)
+        due_at = schedule.next_run_at_in_seconds
+        assert due_at is not None
+
+        # The poller read the hourly timer, and computed the next run on its grid, before the sync stored the new one.
+        assert not BackgroundProcessingService._claim_scheduled_run(schedule.id, due_at, old_expression, due_at + HOUR, NOW)
+        db.session.expire_all()
+        assert self._schedule(process_model).next_run_at_in_seconds == due_at
+
+        # The next poll reads the new timer and claims the same run time on its own grid.
+        assert BackgroundProcessingService._claim_scheduled_run(
+            schedule.id, due_at, '"R/2020-01-01T00:00:00Z/PT2H"', due_at + 2 * HOUR, NOW
+        )
 
     def test_a_run_time_another_scheduler_claimed_is_not_started(self, app: Flask, with_db_and_bpmn_file_cleanup: None) -> None:
         process_model = self._load_cycle_model()
@@ -620,6 +644,18 @@ class TestProcessModelSchedules(BaseTest):
         schedule = self._schedule(process_model)
         assert schedule.timer_start_at_in_seconds == 4070908800  # 2099-01-01T00:00:00Z
         assert schedule.next_run_at_in_seconds == 4070908800
+
+    def test_a_utc_time_with_z_is_read_on_every_python_version(self, app: Flask) -> None:
+        # datetime.fromisoformat reads a Z only from Python 3.11 on.
+        assert (
+            ProcessModelScheduleService._utc_offset_for_z("R3/2020-01-01T00:00:00Z/PT1H") == "R3/2020-01-01T00:00:00+00:00/PT1H"
+        )
+        assert ProcessModelScheduleService._utc_offset_for_z("R/PT1H/2020-01-01T00:00z") == "R/PT1H/2020-01-01T00:00+00:00"
+        assert ProcessModelScheduleService._utc_offset_for_z("R/2020-01-01T00:00:00Z--PT1H") == (
+            "R/2020-01-01T00:00:00+00:00--PT1H"
+        )
+        assert ProcessModelScheduleService._utc_offset_for_z("R/PT8H") == "R/PT8H"
+        assert ProcessModelScheduleService.parse_cycle('"R3/2020-01-01T00:00:00Z/PT1H"') == (3, FIXTURE_START, HOUR)
 
     def test_next_run_at_counts_runs_from_the_start(self, app: Flask) -> None:
         schedule = ProcessModelScheduleModel(max_runs=3, timer_start_at_in_seconds=1000, interval_in_seconds=100)
@@ -660,6 +696,49 @@ class TestProcessModelSchedules(BaseTest):
         assert result["bpmn_timer_expression"] == '"R/2020-01-01T00:00:00Z/PT1H"'
         assert result["next_run_at_in_seconds"] == self._schedule(process_model).next_run_at_in_seconds
         assert result["last_process_instance"] is None
+
+    @pytest.mark.parametrize("numeric_ids_hidden", [False, True])
+    def test_schedule_list_api_shows_the_external_id_of_the_last_instance(
+        self,
+        app: Flask,
+        client: TestClient,
+        with_db_and_bpmn_file_cleanup: None,
+        with_super_admin_user: UserModel,
+        numeric_ids_hidden: bool,
+    ) -> None:
+        process_model = self._load_cycle_model()
+        instance = ProcessInstanceService.create_process_instance_from_process_model_identifier(
+            process_model.id, with_super_admin_user
+        )
+
+        with self.app_config_mock(app, HIDE_NUMERIC_IDS_CONFIG_KEY, numeric_ids_hidden):
+            response = client.get("/v1.0/process-model-schedules", headers=self.logged_in_headers(with_super_admin_user))
+
+        assert response.status_code == 200
+        (result,) = response.json()["results"]
+        assert instance.guid is not None
+        expected_id = instance.guid if numeric_ids_hidden else instance.id
+        assert result["last_process_instance"]["id"] == expected_id
+
+    def test_a_primary_process_change_whose_schedule_cannot_be_refreshed_reports_it(
+        self, app: Flask, client: TestClient, with_db_and_bpmn_file_cleanup: None, with_super_admin_user: UserModel
+    ) -> None:
+        self._load_cycle_model()
+
+        with patch.object(
+            DataSetupService,
+            "refresh_single_process_model_cache",
+            return_value=[("test_group/cycle-timer", "database is down")],
+        ):
+            response = client.put(
+                "/v1.0/process-models/test_group:cycle-timer",
+                headers=self.logged_in_headers(with_super_admin_user),
+                json={"primary_process_id": "cycle_timer"},
+            )
+
+        assert response.status_code == 500
+        assert response.json()["error_code"] == "process_model_cache_refresh_failed"
+        assert "database is down" in response.json()["message"]
 
     def _load_cycle_model(self) -> ProcessModelInfo:
         process_model = load_test_spec(
