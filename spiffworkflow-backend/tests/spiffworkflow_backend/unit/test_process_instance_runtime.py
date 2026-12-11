@@ -1021,7 +1021,10 @@ class TestProcessInstanceRuntime(BaseTest):
         ProcessInstanceService.complete_form_task(runtime, spiff_manual_task, {}, initiator_user, human_task_one)
         assert process_instance.status == "complete"
 
-    def test_rewind_to_completed_call_activity_restarts_subprocess(self, app: Flask, with_db_and_bpmn_file_cleanup: None) -> None:
+    @pytest.mark.parametrize("rewind_to", ["top_level_call_activity", "top_level_subprocess"])
+    def test_rewind_to_completed_subprocess_task_restarts_subprocess(
+        self, app: Flask, with_db_and_bpmn_file_cleanup: None, rewind_to: str
+    ) -> None:
         process_model = load_test_spec(
             process_model_id="test_group/manual_task_with_subprocesses",
             process_model_source_directory="manual_task_with_subprocesses",
@@ -1035,13 +1038,16 @@ class TestProcessInstanceRuntime(BaseTest):
         caller = (
             TaskModel.query.filter_by(process_instance_id=instance.id, state="COMPLETED")
             .join(TaskDefinitionModel)
-            .filter_by(bpmn_identifier="top_level_call_activity")
+            .filter_by(bpmn_identifier=rewind_to)
             .one()
         )
         old_root = BpmnProcessModel.query.filter_by(guid=caller.guid).one().properties_json["root"]
 
         ProcessInstanceRuntime.reset_process(instance, caller.guid)
         db.session.expire_all()
+        subprocess_model = BpmnProcessModel.query.filter_by(guid=caller.guid).one()
+        stored_root = subprocess_model.properties_json["root"]
+        assert TaskModel.query.filter_by(guid=stored_root, bpmn_process_id=subprocess_model.id).one_or_none() is not None
         runtime = ProcessInstanceRuntime(instance)
         new_root = runtime.bpmn_process_instance.subprocesses[UUID(caller.guid)].task_tree.id
         assert str(new_root) != old_root
