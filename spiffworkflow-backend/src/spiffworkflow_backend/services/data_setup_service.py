@@ -35,6 +35,8 @@ class DataSetupService:
         from the database.
         """
         started_at = time.monotonic()
+        # Before any file is read: a model whose files change after this was saved while the refresh ran.
+        files_read_from = time.time()
         process_models_read: list[str] = []
         process_model_count = 0
         failing_process_models = []
@@ -88,7 +90,9 @@ class DataSetupService:
         # Models whose files did not parse keep their schedules until they parse again.
         unparsed = [failure[0] for failure in failing_process_models]
         cls._update_process_model_caches_for_references(references, failing_process_models)
-        cls._sync_process_model_schedules(references, unparsed=unparsed, full_refresh_read=process_models_read)
+        cls._sync_process_model_schedules(
+            references, unparsed=unparsed, full_refresh_read=process_models_read, files_changed_since=files_read_from
+        )
         current_app.logger.info(
             f"Refreshed process model caches: {process_model_count} process models, {len(references)} references,"
             f" {len(failing_process_models)} failures, in {time.monotonic() - started_at:.1f}s"
@@ -377,6 +381,7 @@ class DataSetupService:
         *,
         unparsed: list[str] | None = None,
         full_refresh_read: list[str] | None = None,
+        files_changed_since: float | None = None,
         process_model_id: str | None = None,
     ) -> None:
         """Bring the schedules in step with the references: all models (a full refresh), or one (process_model_id).
@@ -392,7 +397,10 @@ class DataSetupService:
                 expressions.setdefault(process_model_id, None)
             schedule_failures.extend(
                 ProcessModelScheduleService.sync_process_model_schedules(
-                    expressions, full_refresh_read=full_refresh_read, unparsed=unparsed or []
+                    expressions,
+                    full_refresh_read=full_refresh_read,
+                    unparsed=unparsed or [],
+                    files_changed_since=files_changed_since,
                 )
             )
         except Exception:

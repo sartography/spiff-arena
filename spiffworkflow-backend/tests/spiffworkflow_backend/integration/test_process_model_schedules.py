@@ -307,6 +307,55 @@ class TestProcessModelSchedules(BaseTest):
 
         assert self._schedule(process_model).bpmn_timer_expression == '"R/2020-01-01T00:00:00Z/PT1H"'
 
+    @pytest.mark.parametrize(
+        "timer_before,timer_saved",
+        [
+            # The refresh read the model without a timer; the save added one.
+            (None, '"R/2020-01-01T00:00:00Z/PT1H"'),
+            # The refresh read the hourly timer; the save changed it.
+            ('"R/2020-01-01T00:00:00Z/PT1H"', '"R/2020-01-01T00:00:00Z/PT2H"'),
+            # The refresh read the hourly timer; the save removed it.
+            ('"R/2020-01-01T00:00:00Z/PT1H"', None),
+        ],
+    )
+    def test_a_full_refresh_leaves_alone_the_schedule_of_a_model_saved_while_it_ran(
+        self, app: Flask, with_db_and_bpmn_file_cleanup: None, timer_before: str | None, timer_saved: str | None
+    ) -> None:
+        process_model = self._load_cycle_model()
+        if timer_before is None:
+            self._remove_timer(process_model)
+            DataSetupService.refresh_single_process_model_cache(process_model.id)
+        real_sync = ProcessModelScheduleService.sync_process_model_schedules
+        saved = False
+
+        def save_after_the_refresh_read_the_files(*args: Any, **kwargs: Any) -> list[tuple[str, str]]:
+            nonlocal saved
+            if not saved and kwargs.get("full_refresh_read") is not None:
+                saved = True
+                # A save, as the file route does it: write the file, then sync the model's schedule.
+                if timer_saved is None:
+                    self._remove_timer(process_model)
+                elif timer_before is None:
+                    self._restore_timer(process_model)
+                else:
+                    self._rewrite(process_model, timer_before, timer_saved)
+                DataSetupService.refresh_single_process_model_cache(process_model.id)
+            return real_sync(*args, **kwargs)
+
+        with patch.object(
+            ProcessModelScheduleService, "sync_process_model_schedules", side_effect=save_after_the_refresh_read_the_files
+        ):
+            DataSetupService.refresh_process_model_caches()
+
+        assert saved
+        schedules = ProcessModelScheduleModel.query.all()
+        assert [schedule.bpmn_timer_expression for schedule in schedules] == ([] if timer_saved is None else [timer_saved])
+
+        # The next full refresh reads the saved files, and agrees.
+        DataSetupService.refresh_process_model_caches()
+        schedules = ProcessModelScheduleModel.query.all()
+        assert [schedule.bpmn_timer_expression for schedule in schedules] == ([] if timer_saved is None else [timer_saved])
+
     def test_a_poll_that_lands_exactly_on_a_run_time_starts_it_once(
         self, app: Flask, with_db_and_bpmn_file_cleanup: None
     ) -> None:
@@ -410,6 +459,36 @@ class TestProcessModelSchedules(BaseTest):
 
         assert response.status_code == 201
         assert ProcessModelScheduleModel.query.one().process_model_identifier == "imports/cycle-timer"
+
+    def test_an_import_whose_cache_cannot_be_refreshed_reports_it(
+        self, app: Flask, client: TestClient, with_db_and_bpmn_file_cleanup: None, with_super_admin_user: UserModel
+    ) -> None:
+        self.create_process_group("imports")
+
+        def import_the_cycle_model(url: str, process_group_id: str) -> ProcessModelInfo:
+            return load_test_spec(
+                f"{process_group_id}/cycle-timer",
+                process_model_source_directory="cycle-timer",
+                primary_file_name="cycle_timer.bpmn",
+            )
+
+        with (
+            patch.object(ProcessModelImportService, "import_from_github_url", side_effect=import_the_cycle_model),
+            patch.object(
+                DataSetupService,
+                "refresh_single_process_model_cache",
+                return_value=[("imports/cycle-timer", "database is down")],
+            ),
+        ):
+            response = client.post(
+                "/v1.0/process-model-import/imports",
+                headers=self.logged_in_headers(with_super_admin_user),
+                json={"repository_url": "https://github.com/example/repo/tree/main/models/cycle-timer"},
+            )
+
+        assert response.status_code == 500
+        assert response.json()["error_code"] == "process_model_cache_refresh_failed"
+        assert "database is down" in response.json()["message"]
 
     def test_moving_onto_a_stale_schedule_replaces_it(
         self, app: Flask, client: TestClient, with_db_and_bpmn_file_cleanup: None, with_super_admin_user: UserModel
@@ -779,6 +858,19 @@ class TestProcessModelSchedules(BaseTest):
         assert old in bpmn
         with open(bpmn_path, "w") as file:
             file.write(bpmn.replace(old, new))
+
+    def _remove_timer(self, process_model: ProcessModelInfo) -> None:
+        bpmn_path = FileSystemService.full_path_to_process_model_file(process_model)
+        with open(bpmn_path) as file:
+            bpmn = file.read()
+        start = bpmn.index("<bpmn:timerEventDefinition")
+        end = bpmn.index("</bpmn:timerEventDefinition>") + len("</bpmn:timerEventDefinition>")
+        self._removed_timer = bpmn[start:end]
+        with open(bpmn_path, "w") as file:
+            file.write(bpmn[:start] + "<!-- timer -->" + bpmn[end:])
+
+    def _restore_timer(self, process_model: ProcessModelInfo) -> None:
+        self._rewrite(process_model, "<!-- timer -->", self._removed_timer)
 
     def _run(self, process_instance: ProcessInstanceModel) -> ProcessInstanceRuntime:
         runtime, _ = ProcessInstanceService.run_process_instance_with_runtime(process_instance)

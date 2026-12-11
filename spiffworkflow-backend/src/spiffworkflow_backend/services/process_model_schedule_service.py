@@ -12,6 +12,7 @@ person who started it, and does not change its schedule.
 """
 
 import math
+import os
 import re
 import time
 from collections.abc import Iterable
@@ -23,6 +24,7 @@ from spiffworkflow_backend.models.db import db
 from spiffworkflow_backend.models.process_model_schedule import ProcessModelScheduleModel
 from spiffworkflow_backend.models.reference_cache import START_TIMER_CYCLES_PROPERTY
 from spiffworkflow_backend.models.reference_cache import Reference
+from spiffworkflow_backend.services.file_system_service import FileSystemService
 from spiffworkflow_backend.services.process_instance_script_engine import CustomBpmnScriptEngine
 from spiffworkflow_backend.services.process_model_service import ProcessModelService
 
@@ -84,6 +86,7 @@ class ProcessModelScheduleService:
         expressions: dict[str, str | None],
         full_refresh_read: Iterable[str] | None = None,
         unparsed: Iterable[str] = (),
+        files_changed_since: float | None = None,
     ) -> list[tuple[str, str]]:
         """Create, update or remove schedules so they match the given models' cycle timer expressions.
 
@@ -92,23 +95,34 @@ class ProcessModelScheduleService:
         the refresh ran and a save has already scheduled it.
         Models named in unparsed (a model id, or a path in it), whose files did not parse, keep their schedules as
         they are.
+        A full refresh also passes files_changed_since, the time it started reading the files. A model whose files
+        changed since then was saved while it ran, and the save synced the model's schedule from the newer files, so
+        the refresh leaves that schedule alone rather than write back what it read before the save.
         Returns (process model, error) for expressions that could not be scheduled; their schedules are removed.
         """
         unparsed = list(unparsed)
         try:
-            return cls._sync_process_model_schedules(expressions, full_refresh_read, unparsed)
+            return cls._sync_process_model_schedules(expressions, full_refresh_read, unparsed, files_changed_since)
         except IntegrityError:
             # Another sync created the same model's schedule first. Its rows are visible now, so this one updates them.
             db.session.rollback()
-            return cls._sync_process_model_schedules(expressions, full_refresh_read, unparsed)
+            return cls._sync_process_model_schedules(expressions, full_refresh_read, unparsed, files_changed_since)
 
     @classmethod
     def _sync_process_model_schedules(
-        cls, expressions: dict[str, str | None], full_refresh_read: Iterable[str] | None, unparsed: list[str]
+        cls,
+        expressions: dict[str, str | None],
+        full_refresh_read: Iterable[str] | None,
+        unparsed: list[str],
+        files_changed_since: float | None,
     ) -> list[tuple[str, str]]:
 
         def is_unparsed(process_model_identifier: str) -> bool:
             return any(item == process_model_identifier or item.startswith(f"{process_model_identifier}/") for item in unparsed)
+
+        def saved_during_refresh(process_model_identifier: str) -> bool:
+            # Checked only before a change, so a refresh reads the files' times only of models it would change.
+            return files_changed_since is not None and cls._files_changed_since(process_model_identifier, files_changed_since)
 
         failures: list[tuple[str, str]] = []
         schedules = {
@@ -122,10 +136,12 @@ class ProcessModelScheduleService:
                 continue
             schedule = schedules.pop(process_model_identifier, None)
             if expression is None:
-                if schedule is not None:
+                if schedule is not None and not saved_during_refresh(process_model_identifier):
                     db.session.delete(schedule)
                 continue
             if schedule is not None and schedule.bpmn_timer_expression == expression:
+                continue
+            if saved_during_refresh(process_model_identifier):
                 continue
             try:
                 max_runs, start_at, interval = cls.parse_cycle(expression)
@@ -148,10 +164,26 @@ class ProcessModelScheduleService:
                 added_during_refresh = process_model_identifier not in read and ProcessModelService.is_process_model_identifier(
                     process_model_identifier
                 )
-                if not added_during_refresh:
+                if not added_during_refresh and not saved_during_refresh(process_model_identifier):
                     db.session.delete(schedule)
         db.session.commit()
         return failures
+
+    @classmethod
+    def _files_changed_since(cls, process_model_identifier: str, since: float) -> bool:
+        """Whether a file of the process model was written, added or removed at or after the given time.
+
+        A save writes the model's files (a bpmn file, or process_model.json for its primary file) before it syncs the
+        model's schedule. Adding or removing a file changes the directory's time.
+        """
+        path = FileSystemService.full_path_from_id(process_model_identifier)
+        try:
+            with os.scandir(path) as entries:
+                times = [os.stat(path).st_mtime] + [entry.stat().st_mtime for entry in entries if entry.is_file()]
+        except FileNotFoundError:
+            # Deleted, or moved away: the delete or move has already removed or renamed its schedule.
+            return False
+        return max(times) >= since
 
     @classmethod
     def parse_cycle(cls, expression: str) -> tuple[int | None, int, int]:
