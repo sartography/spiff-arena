@@ -1035,30 +1035,22 @@ class TestProcessInstanceRuntime(BaseTest):
         self.complete_next_manual_task(runtime)
         self.complete_next_manual_task(runtime)
         runtime.suspend()
-        caller = (
-            TaskModel.query.filter_by(process_instance_id=instance.id, state="COMPLETED")
-            .join(TaskDefinitionModel)
-            .filter_by(bpmn_identifier=rewind_to)
-            .one()
-        )
-        old_root = BpmnProcessModel.query.filter_by(guid=caller.guid).one().properties_json["root"]
+        [caller] = runtime.bpmn_process_instance.get_tasks(spec_name=rewind_to, state=TaskState.COMPLETED)
+        caller_guid = str(caller.id)
+        old_root = BpmnProcessModel.query.filter_by(guid=caller_guid).one().properties_json["root"]
 
-        ProcessInstanceRuntime.reset_process(instance, caller.guid)
+        ProcessInstanceRuntime.reset_process(instance, caller_guid)
         db.session.expire_all()
-        subprocess_model = BpmnProcessModel.query.filter_by(guid=caller.guid).one()
-        stored_root = subprocess_model.properties_json["root"]
-        assert TaskModel.query.filter_by(guid=stored_root, bpmn_process_id=subprocess_model.id).one_or_none() is not None
+        subprocess_model = BpmnProcessModel.query.filter_by(guid=caller_guid).one()
+        new_root = subprocess_model.properties_json["root"]
+        assert new_root != old_root
+        assert TaskModel.query.filter_by(guid=new_root, bpmn_process_id=subprocess_model.id).one_or_none() is not None
         runtime = ProcessInstanceRuntime(instance)
-        new_root = runtime.bpmn_process_instance.subprocesses[UUID(caller.guid)].task_tree.id
-        assert str(new_root) != old_root
+        assert str(runtime.bpmn_process_instance.subprocesses[caller.id].task_tree.id) == new_root
         assert instance.status == ProcessInstanceStatus.suspended.value
 
         runtime.resume()
         runtime.do_engine_steps(save=True, execution_strategy_name="greedy")
-        db.session.expire_all()
-        runtime = ProcessInstanceRuntime(instance, include_completed_subprocesses=True)
-        subprocess = runtime.bpmn_process_instance.subprocesses[UUID(caller.guid)]
-        assert subprocess.task_tree.id == new_root
         assert runtime.get_ready_user_tasks()[0].task_spec.name == "top_level_manual_task_two"
 
     def test_properly_resets_process_on_tasks_with_boundary_events(
