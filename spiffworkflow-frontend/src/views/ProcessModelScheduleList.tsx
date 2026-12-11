@@ -60,66 +60,63 @@ export default function ProcessModelScheduleList() {
   }
 
   return (
-    <>
-      <Typography sx={{ mb: 2 }}>{t('schedules_description')}</Typography>
-      <TableContainer component={Paper}>
-        <Table size="small" data-testid="process-model-schedule-table">
-          <TableHead>
-            <TableRow>
-              <TableCell>{t('process_model')}</TableCell>
-              <TableCell>{t('schedule_timer')}</TableCell>
-              <TableCell>{t('schedule_next_run')}</TableCell>
-              <TableCell>{t('schedule_last_instance')}</TableCell>
-            </TableRow>
-          </TableHead>
-          <TableBody>
-            {schedules.map((schedule) => {
-              const modifiedIdentifier = modifyProcessIdentifierForPathParam(
-                schedule.process_model_identifier,
-              );
-              const lastInstance = schedule.last_process_instance;
-              return (
-                <TableRow key={schedule.process_model_identifier}>
-                  <TableCell>
-                    <Link to={`/process-models/${modifiedIdentifier}`}>
-                      {schedule.process_model_display_name ||
-                        schedule.process_model_identifier}
-                    </Link>
-                  </TableCell>
-                  <TableCell>
-                    <code>{schedule.bpmn_timer_expression}</code>
-                  </TableCell>
-                  <TableCell>
-                    <FormattedDateTime
-                      seconds={schedule.next_run_at_in_seconds}
-                      placeholder=""
-                    />
-                  </TableCell>
-                  <TableCell>
-                    {lastInstance && lastInstance.id !== null ? (
-                      <>
-                        <Link
-                          to={processInstanceShowPagePath(
-                            'all',
-                            schedule.process_model_identifier,
-                            lastInstance.id,
-                          )}
-                        >
-                          {lastInstance.id}
-                        </Link>{' '}
-                        ({lastInstance.status})
-                      </>
-                    ) : null}
-                    {lastInstance && lastInstance.id === null
-                      ? lastInstance.status
-                      : null}
-                  </TableCell>
-                </TableRow>
-              );
-            })}
-          </TableBody>
-        </Table>
-      </TableContainer>
-    </>
+    <TableContainer component={Paper}>
+      <Table size="small" data-testid="process-model-schedule-table">
+        <TableHead>
+          <TableRow>
+            <TableCell>{t('process_model')}</TableCell>
+            <TableCell>{t('schedule_timer')}</TableCell>
+            <TableCell>{t('schedule_next_run')}</TableCell>
+            <TableCell>{t('schedule_last_instance')}</TableCell>
+          </TableRow>
+        </TableHead>
+        <TableBody>
+          {schedules.map((schedule) => {
+            const modifiedIdentifier = modifyProcessIdentifierForPathParam(
+              schedule.process_model_identifier,
+            );
+            const lastInstance = schedule.last_process_instance;
+            return (
+              <TableRow key={schedule.process_model_identifier}>
+                <TableCell>
+                  <Link to={`/process-models/${modifiedIdentifier}`}>
+                    {schedule.process_model_display_name ||
+                      schedule.process_model_identifier}
+                  </Link>
+                </TableCell>
+                <TableCell>
+                  <code>{schedule.bpmn_timer_expression}</code>
+                </TableCell>
+                <TableCell>
+                  <FormattedDateTime
+                    seconds={schedule.next_run_at_in_seconds}
+                    placeholder=""
+                  />
+                </TableCell>
+                <TableCell>
+                  {lastInstance && lastInstance.id !== null ? (
+                    <>
+                      <Link
+                        to={processInstanceShowPagePath(
+                          'all',
+                          schedule.process_model_identifier,
+                          lastInstance.id,
+                        )}
+                      >
+                        {lastInstance.id}
+                      </Link>{' '}
+                      ({lastInstance.status})
+                    </>
+                  ) : null}
+                  {lastInstance && lastInstance.id === null
+                    ? lastInstance.status
+                    : null}
+                </TableCell>
+              </TableRow>
+            );
+          })}
+        </TableBody>
+      </Table>
+    </TableContainer>
   );
 }
