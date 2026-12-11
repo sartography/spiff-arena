@@ -1,5 +1,11 @@
 import { useEffect } from 'react';
-import { Route, Routes, useLocation, useNavigate } from 'react-router-dom';
+import {
+  Navigate,
+  Route,
+  Routes,
+  useLocation,
+  useNavigate,
+} from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
 import { Tabs, Tab } from '@mui/material'; // Use MUI Tabs and Tab
 import SecretList from './SecretList';
@@ -58,7 +64,7 @@ export default function Configuration({ extensionUxElements }: OwnProps) {
       value: 'secrets',
       label: t('secrets'),
       path: '/configuration/secrets',
-      pathsToHighlight: ['/configuration', '/configuration/secrets'],
+      pathsToHighlight: ['/configuration/secrets'],
       uri: targetUris.secretListPath,
     },
     {
@@ -100,15 +106,11 @@ export default function Configuration({ extensionUxElements }: OwnProps) {
     ...extensionTabs,
   ];
 
-  // Strip an optional /newui prefix and trailing slash before matching.
-  const pathname = location.pathname
-    .replace(/^\/newui(?=\/)/, '')
-    .replace(/\/$/, '');
+  const pathname = location.pathname.replace(/\/$/, '');
   const isOnPath = (tab: ConfigurationTab, path: string) =>
     tab.value.startsWith('extension-')
       ? pathname === path
-      : pathname === path ||
-        (path !== '/configuration' && pathname.startsWith(`${path}/`));
+      : pathname === path || pathname.startsWith(`${path}/`);
   const selectedTab = tabs.find((tab) =>
     tab.pathsToHighlight.some((path) => isOnPath(tab, path)),
   );
@@ -128,7 +130,13 @@ export default function Configuration({ extensionUxElements }: OwnProps) {
       </Tabs>
       <br />
       <Routes>
-        <Route path="/" element={<SecretList />} />
+        {/* Open the first tab the user can see: not everyone who can see Configuration can read secrets. */}
+        <Route
+          path="/"
+          element={
+            tabs.length > 0 ? <Navigate to={tabs[0].path} replace /> : null
+          }
+        />
         <Route path="secrets" element={<SecretList />} />
         <Route path="secrets/new" element={<SecretNew />} />
         <Route path="secrets/:secret_identifier" element={<SecretShow />} />

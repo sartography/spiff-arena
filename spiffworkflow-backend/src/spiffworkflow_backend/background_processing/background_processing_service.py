@@ -89,13 +89,21 @@ class BackgroundProcessingService:
             .order_by(ProcessModelScheduleModel.next_run_at_in_seconds)
             .all()
         )
-        for schedule in due:
-            identifier = schedule.process_model_identifier
-            due_at = schedule.next_run_at_in_seconds
-            # Run times that passed while this one waited, or while the backend was down, are skipped.
-            next_run_at = ProcessModelScheduleService.next_run_at(schedule, now + 1)
+        # Read everything first: each claim commits, which expires these rows, and reloading one later would see what
+        # another scheduler wrote meanwhile (such as its next run time, which this one would then claim early).
+        # Run times that passed while a run waited, or while the backend was down, are skipped.
+        runs = [
+            (
+                schedule.id,
+                schedule.process_model_identifier,
+                schedule.next_run_at_in_seconds,
+                ProcessModelScheduleService.next_run_after(schedule, now),
+            )
+            for schedule in due
+        ]
+        for schedule_id, identifier, due_at, next_run_at in runs:
             try:
-                if not cls._claim_scheduled_run(schedule.id, due_at, next_run_at, now):
+                if not cls._claim_scheduled_run(schedule_id, due_at, next_run_at, now):
                     continue
                 cls._start_scheduled_process_model_run(identifier, due_at)
                 db.session.commit()

@@ -1,6 +1,7 @@
 from flask import g
 
 from spiffworkflow_backend.exceptions.api_error import ApiError
+from spiffworkflow_backend.services.data_setup_service import DataSetupService
 from spiffworkflow_backend.services.git_service import GitService
 from spiffworkflow_backend.services.process_model_import_service import ModelAliasNotFoundError
 from spiffworkflow_backend.services.process_model_import_service import ProcessModelImportService
@@ -35,5 +36,8 @@ def process_model_import(modified_process_group_id: str, body: dict) -> tuple[di
         f"({repository_url}) into {unmodified_process_group_id}"
     )
     GitService.commit_on_save(commit_message)
+
+    # As for a copy: the new model's caches, including its schedule if its primary process has a cycle timer.
+    DataSetupService.refresh_single_process_model_cache(process_model.id)
 
     return {"process_model": process_model.to_dict(), "import_source": repository_url}, 201

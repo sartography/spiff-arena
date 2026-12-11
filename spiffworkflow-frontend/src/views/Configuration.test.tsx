@@ -86,6 +86,17 @@ describe('Configuration', () => {
     expect(selectedTabs()).toEqual(['authentications']);
   });
 
+  it('opens the first tab the user can see', async () => {
+    ability.update([
+      { action: 'GET', subject: '/v1.0/process-model-schedules' },
+    ]);
+
+    renderAt('/configuration');
+
+    expect(await screen.findByText('schedule list')).toBeInTheDocument();
+    expect(selectedTabs()).toEqual(['schedules']);
+  });
+
   it('selects the Secrets tab on a secret page', () => {
     ability.update([{ action: 'manage', subject: 'all' }]);
 

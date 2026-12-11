@@ -23,6 +23,7 @@ from spiffworkflow_backend.models.process_model_schedule import ProcessModelSche
 from spiffworkflow_backend.models.reference_cache import START_TIMER_CYCLES_PROPERTY
 from spiffworkflow_backend.models.reference_cache import Reference
 from spiffworkflow_backend.services.process_instance_script_engine import CustomBpmnScriptEngine
+from spiffworkflow_backend.services.process_model_service import ProcessModelService
 
 
 class ProcessModelScheduleError(Exception):
@@ -41,7 +42,7 @@ class ProcessModelScheduleService:
         Also returns (process model, error) for models whose primary process is defined in more than one file, which
         cannot run (their files do not parse together), or has more than one cycle timer start event, which cannot be
         one schedule. Such a model maps to None: no schedule.
-        Models without a cycle timer are left out; a full refresh removes their schedules (remove_others).
+        Models without a cycle timer are left out; a full refresh removes their schedules.
         """
         expressions: dict[str, str | None] = {}
         primary_files: dict[str, list[str]] = {}
@@ -78,26 +79,31 @@ class ProcessModelScheduleService:
 
     @classmethod
     def sync_process_model_schedules(
-        cls, expressions: dict[str, str | None], remove_others: bool = False, unparsed: Iterable[str] = ()
+        cls,
+        expressions: dict[str, str | None],
+        full_refresh_read: Iterable[str] | None = None,
+        unparsed: Iterable[str] = (),
     ) -> list[tuple[str, str]]:
         """Create, update or remove schedules so they match the given models' cycle timer expressions.
 
-        With remove_others, also remove the schedules of models that are not in expressions (a full refresh).
+        For a full refresh, pass the process models it read: the schedules of models that are not in expressions are
+        removed too, except that of a model the refresh did not read but which exists now, since it was added while
+        the refresh ran and a save has already scheduled it.
         Models named in unparsed (a model id, or a path in it), whose files did not parse, keep their schedules as
         they are.
         Returns (process model, error) for expressions that could not be scheduled; their schedules are removed.
         """
         unparsed = list(unparsed)
         try:
-            return cls._sync_process_model_schedules(expressions, remove_others, unparsed)
+            return cls._sync_process_model_schedules(expressions, full_refresh_read, unparsed)
         except IntegrityError:
             # Another sync created the same model's schedule first. Its rows are visible now, so this one updates them.
             db.session.rollback()
-            return cls._sync_process_model_schedules(expressions, remove_others, unparsed)
+            return cls._sync_process_model_schedules(expressions, full_refresh_read, unparsed)
 
     @classmethod
     def _sync_process_model_schedules(
-        cls, expressions: dict[str, str | None], remove_others: bool, unparsed: list[str]
+        cls, expressions: dict[str, str | None], full_refresh_read: Iterable[str] | None, unparsed: list[str]
     ) -> list[tuple[str, str]]:
 
         def is_unparsed(process_model_identifier: str) -> bool:
@@ -135,9 +141,14 @@ class ProcessModelScheduleService:
             schedule.interval_in_seconds = interval
             schedule.next_run_at_in_seconds = cls.next_run_at(schedule, now)
             db.session.add(schedule)
-        if remove_others:
-            for schedule in schedules.values():
-                db.session.delete(schedule)
+        if full_refresh_read is not None:
+            read = set(full_refresh_read)
+            for process_model_identifier, schedule in schedules.items():
+                added_during_refresh = process_model_identifier not in read and ProcessModelService.is_process_model_identifier(
+                    process_model_identifier
+                )
+                if not added_during_refresh:
+                    db.session.delete(schedule)
         db.session.commit()
         return failures
 
@@ -171,6 +182,15 @@ class ProcessModelScheduleService:
         if schedule.max_runs is not None and run_index >= schedule.max_runs:
             return None
         return start_at + run_index * schedule.interval_in_seconds
+
+    @classmethod
+    def next_run_after(cls, schedule: ProcessModelScheduleModel, after: int) -> int | None:
+        """The first run time of the schedule strictly after the given time, or None if the cycle has no runs left.
+
+        The scheduler moves a schedule on with this, not next_run_at: when a poll lands exactly on a run time,
+        next_run_at would return that same run time, which would leave the schedule due and start that run twice.
+        """
+        return cls.next_run_at(schedule, after + 1)
 
     @classmethod
     def _schedules_under(cls, identifier: str) -> list[ProcessModelScheduleModel]:

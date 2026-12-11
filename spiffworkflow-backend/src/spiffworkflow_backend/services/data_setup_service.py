@@ -35,6 +35,7 @@ class DataSetupService:
         from the database.
         """
         started_at = time.monotonic()
+        process_models_read: list[str] = []
         process_model_count = 0
         failing_process_models = []
         files = FileSystemService.walk_files_from_root_path(True, None)
@@ -47,6 +48,7 @@ class DataSetupService:
             if FileSystemService.is_process_model_json_file(file):
                 process_model = ProcessModelService.get_process_model_from_path(file)
                 process_model_count += 1
+                process_models_read.append(process_model.id)
                 # Use the common processing logic
                 model_refs, model_failures = cls._extract_process_model_references(process_model, reference_objects)
                 references.extend(model_refs)
@@ -86,7 +88,7 @@ class DataSetupService:
         # Models whose files did not parse keep their schedules until they parse again.
         unparsed = [failure[0] for failure in failing_process_models]
         cls._update_process_model_caches_for_references(references, failing_process_models)
-        cls._sync_process_model_schedules(references, unparsed=unparsed, remove_others=True)
+        cls._sync_process_model_schedules(references, unparsed=unparsed, full_refresh_read=process_models_read)
         current_app.logger.info(
             f"Refreshed process model caches: {process_model_count} process models, {len(references)} references,"
             f" {len(failing_process_models)} failures, in {time.monotonic() - started_at:.1f}s"
@@ -374,10 +376,10 @@ class DataSetupService:
         references: list,
         *,
         unparsed: list[str] | None = None,
-        remove_others: bool = False,
+        full_refresh_read: list[str] | None = None,
         process_model_id: str | None = None,
     ) -> None:
-        """Bring the schedules in step with the references: all models (remove_others), or one (process_model_id).
+        """Bring the schedules in step with the references: all models (a full refresh), or one (process_model_id).
 
         A model that cannot be scheduled is logged, not reported as a cache failure: its files were read fine, and a
         save or a git pull must not fail because of its timer. A database error is a failure: for one model (a save)
@@ -390,7 +392,7 @@ class DataSetupService:
                 expressions.setdefault(process_model_id, None)
             schedule_failures.extend(
                 ProcessModelScheduleService.sync_process_model_schedules(
-                    expressions, remove_others=remove_others, unparsed=unparsed or []
+                    expressions, full_refresh_read=full_refresh_read, unparsed=unparsed or []
                 )
             )
         except Exception:

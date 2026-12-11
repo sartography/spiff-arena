@@ -2,6 +2,7 @@ import shutil
 import time
 from collections.abc import Generator
 from hashlib import sha256
+from typing import Any
 from unittest.mock import Mock
 from unittest.mock import patch
 
@@ -25,6 +26,7 @@ from spiffworkflow_backend.services.data_setup_service import DataSetupService
 from spiffworkflow_backend.services.file_system_service import FileSystemService
 from spiffworkflow_backend.services.process_instance_runtime import ProcessInstanceRuntime
 from spiffworkflow_backend.services.process_instance_service import ProcessInstanceService
+from spiffworkflow_backend.services.process_model_import_service import ProcessModelImportService
 from spiffworkflow_backend.services.process_model_schedule_service import ProcessModelScheduleService
 from spiffworkflow_backend.services.spec_file_service import SpecFileService
 from spiffworkflow_backend.services.user_service import UserService
@@ -252,6 +254,72 @@ class TestProcessModelSchedules(BaseTest):
         for process_model in (broken, working):
             assert self._schedule(process_model).next_run_at_in_seconds == NEXT_HOUR
 
+    def test_a_run_time_another_scheduler_moved_on_during_this_pass_is_not_started_early(
+        self, app: Flask, with_db_and_bpmn_file_cleanup: None, frozen_clock: None
+    ) -> None:
+        first = self._load_cycle_model()
+        second = load_test_spec(
+            "test_group/cycle-timer-2",
+            process_model_source_directory="cycle-timer-2",
+            primary_file_name="cycle_timer_2.bpmn",
+        )
+        DataSetupService.refresh_single_process_model_cache(second.id)
+        for process_model, due_at in ((first, NOW - 20), (second, NOW - 10)):
+            self._schedule(process_model).next_run_at_in_seconds = due_at
+        db.session.commit()
+        real_start = BackgroundProcessingService._start_scheduled_process_model_run
+
+        def start_and_let_another_scheduler_claim_the_second(identifier: str, due_at: int | None) -> None:
+            real_start(identifier, due_at)
+            if identifier == first.id:
+                # Another scheduler claims the second schedule's run time, moving it to the next hour.
+                ProcessModelScheduleModel.query.filter_by(process_model_identifier=second.id).update(
+                    {"next_run_at_in_seconds": NEXT_HOUR}, synchronize_session=False
+                )
+
+        with patch.object(
+            BackgroundProcessingService,
+            "_start_scheduled_process_model_run",
+            side_effect=start_and_let_another_scheduler_claim_the_second,
+        ):
+            BackgroundProcessingService.do_start_scheduled_process_model_runs()
+
+        assert len(self._instances(first)) == 1
+        # Not started: the next hour's run time is not due yet.
+        assert self._instances(second) == []
+        assert self._schedule(second).next_run_at_in_seconds == NEXT_HOUR
+
+    def test_a_full_refresh_keeps_the_schedule_of_a_model_added_while_it_ran(
+        self, app: Flask, with_db_and_bpmn_file_cleanup: None
+    ) -> None:
+        process_model = self._load_cycle_model()
+        real_sync = ProcessModelScheduleService.sync_process_model_schedules
+
+        def sync_after_the_model_was_read(*args: Any, **kwargs: Any) -> list[tuple[str, str]]:
+            # As if the refresh read the files before the model was added, and a save scheduled it since.
+            kwargs["full_refresh_read"] = [m for m in kwargs["full_refresh_read"] if m != process_model.id]
+            args[0].pop(process_model.id, None)
+            return real_sync(*args, **kwargs)
+
+        with patch.object(ProcessModelScheduleService, "sync_process_model_schedules", side_effect=sync_after_the_model_was_read):
+            DataSetupService.refresh_process_model_caches()
+
+        assert self._schedule(process_model).bpmn_timer_expression == '"R/2020-01-01T00:00:00Z/PT1H"'
+
+    def test_a_poll_that_lands_exactly_on_a_run_time_starts_it_once(
+        self, app: Flask, with_db_and_bpmn_file_cleanup: None
+    ) -> None:
+        process_model = self._load_cycle_model()
+        with patch("time.time", return_value=float(NEXT_HOUR)):
+            self._schedule(process_model).next_run_at_in_seconds = NEXT_HOUR
+            db.session.commit()
+
+            BackgroundProcessingService.do_start_scheduled_process_model_runs()
+            BackgroundProcessingService.do_start_scheduled_process_model_runs()
+
+        assert len(self._instances(process_model)) == 1
+        assert self._schedule(process_model).next_run_at_in_seconds == NEXT_HOUR + HOUR
+
     def test_the_permissions_yaml_can_grant_the_system_user_privileged_scripts(
         self, app: Flask, with_db_and_bpmn_file_cleanup: None
     ) -> None:
@@ -316,6 +384,31 @@ class TestProcessModelSchedules(BaseTest):
         self._make_due_by_id("test_group/other_group/cycle-timer")
         BackgroundProcessingService.do_start_scheduled_process_model_runs()
         assert ProcessInstanceModel.query.filter_by(process_model_identifier="test_group/other_group/cycle-timer").count() == 1
+
+    def test_an_imported_model_with_a_cycle_timer_is_scheduled(
+        self, app: Flask, client: TestClient, with_db_and_bpmn_file_cleanup: None, with_super_admin_user: UserModel
+    ) -> None:
+        def import_the_cycle_model(url: str, process_group_id: str) -> ProcessModelInfo:
+            # Writes the model's files without refreshing its caches, as the real import does.
+            process_model = load_test_spec(
+                f"{process_group_id}/cycle-timer",
+                process_model_source_directory="cycle-timer",
+                primary_file_name="cycle_timer.bpmn",
+            )
+            ProcessModelScheduleService.remove_schedules(process_model.id)
+            db.session.commit()
+            return process_model
+
+        self.create_process_group("imports")
+        with patch.object(ProcessModelImportService, "import_from_github_url", side_effect=import_the_cycle_model):
+            response = client.post(
+                "/v1.0/process-model-import/imports",
+                headers=self.logged_in_headers(with_super_admin_user),
+                json={"repository_url": "https://github.com/example/repo/tree/main/models/cycle-timer"},
+            )
+
+        assert response.status_code == 201
+        assert ProcessModelScheduleModel.query.one().process_model_identifier == "imports/cycle-timer"
 
     def test_moving_onto_a_stale_schedule_replaces_it(
         self, app: Flask, client: TestClient, with_db_and_bpmn_file_cleanup: None, with_super_admin_user: UserModel
@@ -454,6 +547,24 @@ class TestProcessModelSchedules(BaseTest):
         assert SpecFileService.get_data(process_model, "cycle_timer.bpmn") == original
         assert ProcessModelScheduleModel.query.one().bpmn_timer_expression == '"R/2020-01-01T00:00:00Z/PT1H"'
 
+    def test_saving_another_file_with_two_cycle_timers_is_allowed(
+        self, app: Flask, client: TestClient, with_db_and_bpmn_file_cleanup: None, with_super_admin_user: UserModel
+    ) -> None:
+        process_model = self._load_cycle_model()
+        # A second file whose process is not the model's primary process, so it is never scheduled.
+        other = self._with_second_cycle_timer(SpecFileService.get_data(process_model, "cycle_timer.bpmn")).replace(
+            b'"cycle_timer"', b'"other_process"'
+        )
+
+        response = client.post(
+            f"/v1.0/process-models/{process_model.modified_process_model_identifier()}/files",
+            files=[("file", ("other.bpmn", other))],
+            headers=self.logged_in_headers(with_super_admin_user),
+        )
+
+        assert response.status_code == 201
+        assert ProcessModelScheduleModel.query.one().bpmn_timer_expression == '"R/2020-01-01T00:00:00Z/PT1H"'
+
     def test_a_primary_process_with_two_cycle_timers_from_git_is_not_scheduled(
         self, app: Flask, with_db_and_bpmn_file_cleanup: None
     ) -> None:
@@ -517,6 +628,8 @@ class TestProcessModelSchedules(BaseTest):
         assert ProcessModelScheduleService.next_run_at(schedule, 1001) == 1100
         assert ProcessModelScheduleService.next_run_at(schedule, 1200) == 1200
         assert ProcessModelScheduleService.next_run_at(schedule, 1201) is None
+        assert ProcessModelScheduleService.next_run_after(schedule, 1000) == 1100
+        assert ProcessModelScheduleService.next_run_after(schedule, 1200) is None
 
     def test_an_instance_runs_the_model_as_it_is_when_it_starts(
         self, app: Flask, with_db_and_bpmn_file_cleanup: None, with_super_admin_user: UserModel

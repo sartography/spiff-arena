@@ -162,12 +162,19 @@ class SpecFileService(FileSystemService):
         return references
 
     @classmethod
-    def _assert_at_most_one_start_timer_cycle(cls, primary_process_ref: Reference | None, references: list[Reference]) -> None:
+    def _assert_at_most_one_start_timer_cycle(
+        cls,
+        process_model_info: ProcessModelInfo,
+        file_name: str,
+        primary_process_ref: Reference | None,
+        references: list[Reference],
+    ) -> None:
         """A process model runs on one schedule, so its primary process may start with at most one cycle timer."""
-        # Without a primary process, the first executable process becomes primary (see update_file).
-        primary = primary_process_ref or next(
-            (ref for ref in references if ref.type == "process" and ref.prop_is_true("is_executable")), None
-        )
+        primary = primary_process_ref
+        if primary is None and file_name == (process_model_info.primary_file_name or file_name):
+            # The file has no primary process, but becomes the primary file (or is it), so its first executable
+            # process becomes the primary process (see update_file).
+            primary = next((ref for ref in references if ref.type == "process" and ref.prop_is_true("is_executable")), None)
         if primary is None:
             return
         cycles = primary.properties.get(START_TIMER_CYCLES_PROPERTY) or []
@@ -205,7 +212,7 @@ class SpecFileService(FileSystemService):
         primary_process_ref = next(
             (ref for ref in references if ref.prop_is_true("is_primary") and ref.prop_is_true("is_executable")), None
         )
-        cls._assert_at_most_one_start_timer_cycle(primary_process_ref, references)
+        cls._assert_at_most_one_start_timer_cycle(process_model_info, file_name, primary_process_ref, references)
 
         cls.clear_caches_for_item(file_name=file_name, process_model_info=process_model_info)
         all_called_element_ids: set[str] = set()
