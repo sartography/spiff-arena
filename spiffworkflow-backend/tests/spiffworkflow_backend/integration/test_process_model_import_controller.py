@@ -15,6 +15,7 @@ from starlette.testclient import TestClient
 
 from spiffworkflow_backend.models.process_model import ProcessModelInfo
 from spiffworkflow_backend.models.user import UserModel
+from spiffworkflow_backend.services.data_setup_service import DataSetupService
 from spiffworkflow_backend.services.file_system_service import FileSystemService
 from spiffworkflow_backend.services.process_model_import_service import InvalidFilestorePackageError
 from spiffworkflow_backend.services.process_model_import_service import ProcessModelImportService
@@ -217,7 +218,11 @@ class TestProcessModelImportController(BaseTest):
             primary_file_name="imported_model.bpmn",
         )
 
-        with patch.object(ProcessModelImportService, "import_from_github_url", return_value=mock_process_model) as mock_import:
+        # The mocked import writes no files, so there is no model on disk to refresh the caches of.
+        with (
+            patch.object(ProcessModelImportService, "import_from_github_url", return_value=mock_process_model) as mock_import,
+            patch.object(DataSetupService, "refresh_single_process_model_cache", return_value=[]),
+        ):
             # Make a request to the import endpoint
             repository_url = "https://github.com/sartography/example-process-models/tree/main/examples/0-1-minimal-example"
             response = client.post(
@@ -321,9 +326,11 @@ class TestProcessModelImportController(BaseTest):
             primary_file_name="timer-events.bpmn",
         )
 
+        # The mocked import writes no files, so there is no model on disk to refresh the caches of.
         with (
             patch.object(ProcessModelImportService, "is_model_alias", return_value=True),
             patch.object(ProcessModelImportService, "import_from_model_alias", return_value=mock_process_model) as mock_import,
+            patch.object(DataSetupService, "refresh_single_process_model_cache", return_value=[]),
         ):
             # Make a request to the import endpoint with a model alias
             model_alias = "timer-events"

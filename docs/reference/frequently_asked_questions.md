@@ -352,12 +352,8 @@ By following these steps and utilizing the features of SpiffWorkflow, you can ef
 
 **Q:** How does the Timer Start Event work in SpiffWorkflow, and is there an internal scheduler to execute workflows at the specified timer value?
 
-**A:** In SpiffWorkflow, Timer Start Events are managed by an internal scheduler within the backend. This scheduler is
-responsible for triggering workflows based on the timer values set in the Timer Start Events. To ensure that the scheduler
-functions correctly, you need to start an instance of the process, which will then schedule the event for the appropriate time
-based on the timer.
-Additionally, there are environment variables like `SPIFFWORKFLOW_BACKEND_BACKGROUND_SCHEDULER_NOT_STARTED_POLLING_INTERVAL_IN_SECONDS` that control the polling time for the
-scheduler. For more details, you can refer to the [SpiffWorkflow Backend Initialization Code](https://github.com/sartography/spiff-arena/blob/main/spiffworkflow-backend/src/spiffworkflow_backend/__init__.py).
+**A:** Yes. When a process model's primary process starts with a cycle timer, the backend runs it at the times the timer
+gives, without anyone starting it. See "Running a process model on a schedule" in [Timer Events](bpmn/timer_events.md).
 
 ### **37: Authentication Tokens in SpiffWorkflow**
 

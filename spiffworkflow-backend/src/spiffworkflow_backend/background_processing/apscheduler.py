@@ -111,6 +111,13 @@ def _add_jobs_that_should_run_regardless_of_celery_config(app: flask.app.Flask, 
         seconds=not_started_polling_interval_in_seconds,
     )
     scheduler.add_job(
+        BackgroundProcessingService(app).start_scheduled_process_model_runs,
+        "interval",
+        id="start_scheduled_process_model_runs",
+        name="start scheduled process model runs",
+        seconds=app.config["SPIFFWORKFLOW_BACKEND_BACKGROUND_SCHEDULER_PROCESS_MODEL_SCHEDULE_POLLING_INTERVAL_IN_SECONDS"],
+    )
+    scheduler.add_job(
         BackgroundProcessingService(app).remove_stale_locks,
         "interval",
         id="remove_stale_locks",

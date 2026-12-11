@@ -59,7 +59,6 @@ from spiffworkflow_backend.models.process_instance_event import ProcessInstanceE
 from spiffworkflow_backend.models.process_instance_file_data import ProcessInstanceFileDataModel
 from spiffworkflow_backend.models.process_instance_migration_detail import ProcessInstanceMigrationDetailModel
 from spiffworkflow_backend.models.process_model import ProcessModelInfo
-from spiffworkflow_backend.models.process_model_cycle import ProcessModelCycleModel
 from spiffworkflow_backend.models.task import Task
 from spiffworkflow_backend.models.task import TaskModel
 from spiffworkflow_backend.models.user import UserModel
@@ -194,7 +193,10 @@ class ProcessInstanceService:
                 else nullcontext()
             ):
                 start_configuration = cls.next_start_event_configuration(process_instance_model)
-        _, delay_in_seconds, _ = start_configuration
+        cycle_count, delay_in_seconds, _ = start_configuration
+        if cycle_count != 0:
+            # A cycle timer's run times come from its schedule (ProcessModelScheduleService); this one runs now.
+            delay_in_seconds = 0
         run_at_in_seconds = round(time.time()) + delay_in_seconds
         with (
             instrumentation.phase("create_process_instance.enqueue_process_instance")
@@ -434,18 +436,12 @@ class ProcessInstanceService:
     ) -> ProcessInstanceModel:
         with instrumentation.phase("create_process_instance.get_process_model") if instrumentation is not None else nullcontext():
             process_model = ProcessModelService.get_process_model(process_model_identifier)
-        process_instance_model, (cycle_count, _, duration_in_seconds) = cls.create_process_instance(
+        process_instance_model, _ = cls.create_process_instance(
             process_model,
             user,
             load_bpmn_process_model=load_bpmn_process_model,
             instrumentation=instrumentation,
         )
-        with (
-            instrumentation.phase("create_process_instance.register_process_model_cycles")
-            if instrumentation is not None
-            else nullcontext()
-        ):
-            cls.register_process_model_cycles(process_model_identifier, cycle_count, duration_in_seconds)
         if commit_db:
             with instrumentation.phase("create_process_instance.commit") if instrumentation is not None else nullcontext():
                 db.session.commit()
@@ -490,51 +486,6 @@ class ProcessInstanceService:
             },
         )
         return process_instance_model
-
-    @classmethod
-    def register_process_model_cycles(cls, process_model_identifier: str, cycle_count: int, duration_in_seconds: int) -> None:
-        # clean up old cycle record if it exists. event if the given cycle_count is 0 the previous version
-        # of the model could have included a cycle timer start event
-        cycles = ProcessModelCycleModel.query.filter(
-            ProcessModelCycleModel.process_model_identifier == process_model_identifier,
-        ).all()
-
-        for cycle in cycles:
-            db.session.delete(cycle)
-
-        if cycle_count != 0:
-            if duration_in_seconds == 0:
-                raise ApiError(
-                    error_code="process_model_cycle_has_0_second_duration",
-                    message="Can not schedule a process model cycle with a duration in seconds of 0.",
-                )
-
-            cycle = ProcessModelCycleModel(
-                process_model_identifier=process_model_identifier,
-                cycle_count=cycle_count,
-                duration_in_seconds=duration_in_seconds,
-                current_cycle=0,
-            )
-            db.session.add(cycle)
-
-    @classmethod
-    def schedule_next_process_model_cycle(cls, process_instance_model: ProcessInstanceModel) -> None:
-        cycle = ProcessModelCycleModel.query.filter(
-            ProcessModelCycleModel.process_model_identifier == process_instance_model.process_model_identifier
-        ).first()
-
-        if cycle is None or cycle.cycle_count == 0:
-            return
-
-        if cycle.cycle_count == -1 or cycle.current_cycle < cycle.cycle_count:
-            process_model = ProcessModelService.get_process_model(process_instance_model.process_model_identifier)
-            start_configuration = (cycle.cycle_count, cycle.duration_in_seconds, cycle.duration_in_seconds)
-            cls.create_process_instance(
-                process_model, process_instance_model.process_initiator, start_configuration, load_bpmn_process_model=False
-            )
-            cycle.current_cycle += 1
-            db.session.add(cycle)
-            db.session.commit()
 
     @classmethod
     def waiting_event_can_be_skipped(cls, waiting_event: PendingBpmnEvent, now_in_utc: datetime) -> bool:
@@ -634,10 +585,7 @@ class ProcessInstanceService:
         task_runnability = TaskRunnability.unknown_if_ready_tasks
         with ProcessInstanceQueueService.dequeued(process_instance):
             ProcessInstanceMigrator.run(process_instance)
-            runtime = ProcessInstanceRuntime(
-                process_instance,
-                workflow_completed_handler=cls.schedule_next_process_model_cycle,
-            )
+            runtime = ProcessInstanceRuntime(process_instance)
 
         # if status_value is user_input_required (we are processing instances with that status from background runtime),
         # the ONLY reason we need to do anything is if the task has a timer boundary event on it that has triggered.

@@ -38,6 +38,7 @@ from spiffworkflow_backend.services.process_instance_external_id_service import 
 from spiffworkflow_backend.services.process_instance_report_service import ProcessInstanceReportNotFoundError
 from spiffworkflow_backend.services.process_instance_report_service import ProcessInstanceReportService
 from spiffworkflow_backend.services.process_instance_runtime import ProcessInstanceRuntime
+from spiffworkflow_backend.services.process_model_schedule_service import ProcessModelScheduleService
 from spiffworkflow_backend.services.process_model_service import ProcessModelService
 from spiffworkflow_backend.services.process_model_service import ProcessModelWithInstancesNotDeletableError
 from spiffworkflow_backend.services.process_model_test_generator_service import ProcessModelTestGeneratorService
@@ -162,12 +163,33 @@ def process_model_update(
         if process_model.primary_file_name != body_filtered["primary_file_name"]:
             update_primary_bpmn_file = True
 
+    new_primary_file_name = str(body_filtered.get("primary_file_name", process_model.primary_file_name) or "")
+    new_primary_process_id = str(body_filtered.get("primary_process_id", process_model.primary_process_id) or "") or None
+    if new_primary_file_name and (new_primary_file_name, new_primary_process_id) != (
+        process_model.primary_file_name,
+        process_model.primary_process_id,
+    ):
+        # Checked before anything is saved, so a rejected primary leaves the whole model as it was.
+        try:
+            SpecFileService.assert_valid_primary(process_model, new_primary_file_name, new_primary_process_id)
+        except ProcessModelFileInvalidError as exception:
+            raise ApiError(
+                error_code="process_model_file_invalid",
+                message=f"Cannot make {new_primary_file_name} the primary file: {exception}",
+                status_code=400,
+            ) from exception
+
     ProcessModelService.update_process_model(process_model, body_filtered)
 
     # update the file to ensure we get the correct process id if the primary file changed.
     if update_primary_bpmn_file and process_model.primary_file_name:
         primary_file_contents = SpecFileService.get_data(process_model, process_model.primary_file_name)
         SpecFileService.update_file(process_model, process_model.primary_file_name, primary_file_contents)
+
+    # The primary process decides the model's schedule.
+    refresh_failures: list = []
+    if "primary_file_name" in body_filtered or "primary_process_id" in body_filtered:
+        refresh_failures = DataSetupService.refresh_single_process_model_cache(process_model.id)
 
     GitService.commit_on_save(f"User: {g.user.username} updated process model {process_model_identifier}")
 
@@ -180,6 +202,14 @@ def process_model_update(
             current_app.logger.error(
                 f"Failed to trigger metadata backfill for process model {process_model_identifier}: {str(ex)}"
             )
+
+    if refresh_failures:
+        details = "; ".join(f"{location}: {error}" for location, error in refresh_failures)
+        raise ApiError(
+            error_code="process_model_cache_refresh_failed",
+            message=f"Saved {process_model_identifier} but could not refresh its cache: {details}",
+            status_code=500,
+        )
 
     return process_model.to_dict()
 
@@ -236,6 +266,7 @@ def process_model_show(
 def process_model_move(modified_process_model_identifier: str, new_location: str) -> flask.wrappers.Response:
     original_process_model_id = ProcessModelInfo.unmodify_process_identifier_from_path_param(modified_process_model_identifier)
     new_process_model = ProcessModelService.process_model_move(original_process_model_id, new_location)
+    ProcessModelScheduleService.move_schedules(original_process_model_id, new_process_model.id)
     GitService.commit_on_save(
         f"User: {g.user.username} moved process model {original_process_model_id} to {new_process_model.id}"
     )

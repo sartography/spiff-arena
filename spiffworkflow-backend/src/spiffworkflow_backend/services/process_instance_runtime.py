@@ -2,7 +2,6 @@ import copy
 import json
 import re
 import time
-from collections.abc import Callable
 from contextlib import suppress
 from typing import Any
 from typing import NewType
@@ -78,7 +77,6 @@ from spiffworkflow_backend.services.workflow_execution_service import WorkflowEx
 from spiffworkflow_backend.services.workflow_execution_service import execution_strategy_named
 from spiffworkflow_backend.services.workflow_spec_service import IdToBpmnProcessSpecMapping
 
-WorkflowCompletedHandler = Callable[[ProcessInstanceModel], None]
 SubprocessUuidToWorkflowDiffMapping = NewType("SubprocessUuidToWorkflowDiffMapping", dict[UUID, WorkflowDiff])
 
 
@@ -123,14 +121,12 @@ class ProcessInstanceRuntime:
         self,
         process_instance_model: ProcessInstanceModel,
         script_engine: PythonScriptEngine | None = None,
-        workflow_completed_handler: WorkflowCompletedHandler | None = None,
         process_id_to_run: str | None = None,
         include_task_data_for_completed_tasks: bool = False,
         include_completed_subprocesses: bool = False,
     ) -> None:
         """Create a Workflow Runtime based on the serialized information available in the process_instance model."""
         self._script_engine = script_engine or self.__class__._default_script_engine
-        self._workflow_completed_handler = workflow_completed_handler
         self._pending_task_available_process_model_triggers: list[tuple[str, str]] = []
         self.setup_runtime_with_process_instance(
             process_instance_model=process_instance_model,
@@ -426,8 +422,6 @@ class ProcessInstanceRuntime:
         if self.process_instance_model.end_in_seconds is None:
             if self.bpmn_process_instance.is_completed():
                 self.process_instance_model.end_in_seconds = round(time.time())
-                if self._workflow_completed_handler is not None:
-                    self._workflow_completed_handler(self.process_instance_model)
                 log_extras = {
                     "milestone": "Completed",
                     "process_model_identifier": self.process_instance_model.process_model_identifier,
@@ -890,6 +884,31 @@ class ProcessInstanceRuntime:
                 should_schedule_waiting_timer_events=should_schedule_waiting_timer_events,
             )
 
+    def _add_bpmn_process_definitions_for_first_run(self) -> BpmnProcessDefinitionModel:
+        bpmn_process_definition = BpmnProcessService.add_bpmn_process_definitions(
+            self.serialize(),
+            bpmn_definition_to_task_definitions_mappings=self.bpmn_definition_to_task_definitions_mappings,
+        )
+        definition_id: int | None = bpmn_process_definition.id
+        if definition_id is not None or self.process_instance_model.persistence_level == "none":
+            return bpmn_process_definition
+
+        # An instance created without its definitions saved (a reserved message start, or one queued by the old cycle
+        # design) runs the files as they are now. Save their definitions and reload them, since task rows need their
+        # ids. Flush first: the save can expire the session.
+        db.session.flush()
+        BpmnProcessService.save_to_database(
+            self.bpmn_definition_to_task_definitions_mappings,
+            bpmn_process_definition_parent=bpmn_process_definition,
+            commit=False,
+        )
+        self.bpmn_definition_to_task_definitions_mappings.clear()
+        # Serialize again: add_bpmn_process_definitions changes the dict it is given (it truncates long task names).
+        return BpmnProcessService.add_bpmn_process_definitions(
+            self.serialize(),
+            bpmn_definition_to_task_definitions_mappings=self.bpmn_definition_to_task_definitions_mappings,
+        )
+
     def _do_engine_steps(
         self,
         exit_at: None = None,
@@ -907,10 +926,7 @@ class ProcessInstanceRuntime:
         self.raise_on_high_process_instance_count()
 
         if self.process_instance_model.bpmn_process is None:
-            self.process_instance_model.bpmn_process_definition = BpmnProcessService.add_bpmn_process_definitions(  # type: ignore
-                self.serialize(),
-                bpmn_definition_to_task_definitions_mappings=self.bpmn_definition_to_task_definitions_mappings,
-            )
+            self.process_instance_model.bpmn_process_definition = self._add_bpmn_process_definitions_for_first_run()  # type: ignore
 
         task_model_delegate = TaskModelSavingDelegate(
             serializer=BpmnProcessService.serializer,

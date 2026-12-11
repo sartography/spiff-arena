@@ -99,6 +99,7 @@ function SideNav({
     [targetUris.messageInstanceListPath]: ['GET'],
     [targetUris.processGroupListPath]: ['GET'],
     [targetUris.processInstanceListForMePath]: ['POST'],
+    [targetUris.processModelScheduleListPath]: ['GET'],
     [targetUris.secretListPath]: ['GET'],
   };
   const { ability, permissionsLoaded } = usePermissionFetcher(
@@ -229,6 +230,7 @@ function SideNav({
       permissionRoutes: [
         targetUris.secretListPath,
         targetUris.authenticationListPath,
+        targetUris.processModelScheduleListPath,
       ],
     },
   ];

@@ -29,6 +29,8 @@ The R denotes recurrence, followed by the number of recurrences, and PT8H is the
 
 - **R3/PT8H** - Every 8 hours for 3 cycles.
 
+In SpiffArena, a timer's value is an expression, evaluated like a script. Write a fixed value in quotes, such as `"R3/PT8H"` or `"PT72H"`; unquoted, `R3/PT8H` is read as a calculation and fails.
+
 **Reasons to Use a Timer Event:**
 
 - A Timer Event is ideal for processes that have to wait for a specific period or set time before starting or progressing to the next step.
@@ -56,6 +58,36 @@ While a customer browses and adds items to the cart, they might get distracted a
 To address this, the platform can trigger a 'Non-Interrupting Timer Event' coupled with a sub-process.
 If the cart remains unattended for an hour, this timer triggers the sub-process, sending an email to the customer reminding them of their abandoned cart.
 The advantage is that it doesn't disrupt the customer's current session, providing a seamless experience.
+
+### Running a process model on a schedule
+
+When the primary process of a process model starts with a cycle timer, such as `"R/2026-11-09T00:00:00Z/P1D"`, the backend runs the process model on that schedule without anyone starting it.
+The schedule follows the model files: changes to the timer take effect when the files are saved or pulled from git.
+
+- The timer must be a fixed value in quotes. It is not evaluated, so it cannot be calculated from variables or scripts.
+- Runs happen at the start time, then every interval after it (here, midnight UTC every day). `R3/...` allows three runs, counted from the start time.
+- Write start times in UTC with a `Z`. A time without a timezone is read in the server's local time.
+- Months and years become a fixed number of days, counted from the start time: `P1M` from January 31 repeats every 31 days. The interval must be a whole number of seconds.
+- A timer without a start time, such as `"R/PT8H"`, first runs one interval after the backend first reads it.
+- A run time is skipped while an earlier run is still queued, running, or waiting for a person or a timer. Errored, terminated and suspended runs do not hold it up. After the backend has been down, one run starts late for the run times it missed, and the rest are skipped.
+- Only the primary process's start events count. It may have at most one cycle timer, and no start event without a trigger next to it, since a scheduled run would start from that one instead. Saving such a file is refused; if one arrives through git, the model is not scheduled and the backend logs why.
+- Starting the process model by hand runs it once, right away, and does not change the schedule.
+- Scheduled runs are started as `spiff_system_user` and have only the permissions the permissions file grants it. Grant scripts a scheduled model needs by name, since every scheduled model, and anyone who can edit one, gets them:
+
+  ```yaml
+  groups:
+    scheduled-runs:
+      users: [spiff_system_user]
+  permissions:
+    scheduled-runs-privileged-scripts:
+      groups: [scheduled-runs]
+      actions: [create]
+      uri: /can-run-privileged-script/delete_process_instances_with_criteria
+  ```
+
+The **Schedules** tab on the **Configuration** page lists the scheduled process models and their next run.
+`SPIFFWORKFLOW_BACKEND_BACKGROUND_SCHEDULER_PROCESS_MODEL_SCHEDULE_POLLING_INTERVAL_IN_SECONDS` (default 30) sets how often the scheduler checks for runs that are due.
+With celery, the scheduler hands a due run to a worker within that interval, and it starts once a worker is free; without celery, it can take up to two minutes more.
 
 ## Intermediate Timer Event
 

@@ -1,4 +1,6 @@
 import time
+from datetime import datetime
+from datetime import timezone
 
 import flask
 from flask import current_app
@@ -11,18 +13,23 @@ from spiffworkflow_backend.background_processing.celery_tasks.process_instance_t
 from spiffworkflow_backend.background_processing.celery_tasks.process_instance_task_producer import (
     queue_process_instance_if_appropriate,
 )
+from spiffworkflow_backend.exceptions.process_entity_not_found_error import ProcessEntityNotFoundError
 from spiffworkflow_backend.models.db import db
 from spiffworkflow_backend.models.future_task import FutureTaskModel
 from spiffworkflow_backend.models.process_instance import ProcessInstanceModel
 from spiffworkflow_backend.models.process_instance import ProcessInstanceStatus
 from spiffworkflow_backend.models.process_instance_event import ProcessInstanceEventModel
 from spiffworkflow_backend.models.process_instance_event import ProcessInstanceEventType
+from spiffworkflow_backend.models.process_model_schedule import ProcessModelScheduleModel
 from spiffworkflow_backend.models.task import TaskModel
 from spiffworkflow_backend.services.error_handling_service import ErrorHandlingService
 from spiffworkflow_backend.services.message_service import MessageService
 from spiffworkflow_backend.services.process_instance_event_service import ProcessInstanceEventService
 from spiffworkflow_backend.services.process_instance_lock_service import ProcessInstanceLockService
 from spiffworkflow_backend.services.process_instance_service import ProcessInstanceService
+from spiffworkflow_backend.services.process_model_schedule_service import ProcessModelScheduleService
+from spiffworkflow_backend.services.process_model_service import ProcessModelService
+from spiffworkflow_backend.services.user_service import UserService
 
 # A process instance whose lock goes stale this many times within the window is put into error.
 MAX_STALE_LOCK_STRIKES = 3
@@ -68,6 +75,113 @@ class BackgroundProcessingService:
         with self.app.app_context():
             ProcessInstanceLockService.set_thread_local_locking_context("bg:messages")
             MessageService.correlate_all_message_instances(execution_mode="synchronous")
+
+    def start_scheduled_process_model_runs(self) -> None:
+        """Start the runs of process models whose cycle timer start events are due."""
+        with self.app.app_context():
+            self.__class__.do_start_scheduled_process_model_runs()
+
+    @classmethod
+    def do_start_scheduled_process_model_runs(cls) -> None:
+        now = round(time.time())
+        due = (
+            ProcessModelScheduleModel.query.filter(ProcessModelScheduleModel.next_run_at_in_seconds <= now)  # type: ignore
+            .order_by(ProcessModelScheduleModel.next_run_at_in_seconds)
+            .all()
+        )
+        # Read everything before the first claim commits: a row reloaded after it could hold another scheduler's next
+        # run time, which this one would then claim early. Run times already past are skipped.
+        runs = [
+            (
+                schedule.id,
+                schedule.process_model_identifier,
+                schedule.next_run_at_in_seconds,
+                schedule.bpmn_timer_expression,
+                ProcessModelScheduleService.next_run_after(schedule, now),
+            )
+            for schedule in due
+        ]
+        for schedule_id, identifier, due_at, expression, next_run_at in runs:
+            try:
+                if not cls._claim_scheduled_run(schedule_id, identifier, due_at, expression, next_run_at, now):
+                    continue
+                process_instance = cls._start_scheduled_process_model_run(identifier, due_at)
+                db.session.flush()
+                # Read before the commit expires the instance, which could then be deleted before it is queued.
+                process_instance_id = process_instance.id if process_instance is not None else None
+                db.session.commit()
+            except Exception:
+                # This run time is missed; the other schedules go on.
+                current_app.logger.exception(f"Failed to start the scheduled run of '{identifier}'")
+                db.session.rollback()
+                continue
+            if process_instance is not None and process_instance_id is not None:
+                cls._queue_scheduled_process_instance(process_instance, process_instance_id)
+
+    @classmethod
+    def _queue_scheduled_process_instance(cls, process_instance: ProcessInstanceModel, process_instance_id: int) -> None:
+        """With celery, run the new instance now; otherwise, or if this fails, the not-started poll runs it.
+
+        That poll waits until an instance is a minute old, so without this a run would start a minute or two late.
+        """
+        try:
+            queue_process_instance_if_appropriate(process_instance)
+        except Exception:
+            current_app.logger.exception(
+                f"Failed to queue process instance {process_instance_id}; the not-started poll will run it."
+            )
+
+    @classmethod
+    def _claim_scheduled_run(
+        cls,
+        schedule_id: int,
+        identifier: str,
+        due_at: int | None,
+        expression: str | None,
+        next_run_at: int | None,
+        now: int,
+    ) -> bool:
+        """Move the schedule past this run time, unless another scheduler already did; True if this one did.
+
+        Every app process may run a scheduler, so this conditional update decides which one starts the run. It also
+        requires the timer expression that next_run_at was computed from, and the model identifier the run starts: if a
+        sync changed the timer or a move renamed the model, the claim fails and the next poll claims the run time.
+        """
+        claimed = ProcessModelScheduleModel.query.filter_by(
+            id=schedule_id, process_model_identifier=identifier, next_run_at_in_seconds=due_at, bpmn_timer_expression=expression
+        ).update(
+            {"next_run_at_in_seconds": next_run_at, "updated_at_in_seconds": now},
+            synchronize_session=False,
+        )
+        db.session.commit()
+        return bool(claimed == 1)
+
+    @classmethod
+    def _start_scheduled_process_model_run(cls, identifier: str, due_at: int | None) -> ProcessInstanceModel | None:
+        """Create the run's process instance; None if the run is skipped."""
+        run_at = datetime.fromtimestamp(due_at or 0, timezone.utc).isoformat()
+        unfinished = ProcessInstanceModel.query.filter(
+            ProcessInstanceModel.process_model_identifier == identifier,
+            # Errored, terminated and suspended runs do not hold up the schedule.
+            ProcessInstanceModel.status.in_(ProcessInstanceModel.active_statuses()),  # type: ignore
+        ).first()
+        if unfinished is not None:
+            current_app.logger.info(
+                f"Skipping the scheduled run of '{identifier}' at {run_at}: process instance {unfinished.id} has not finished."
+            )
+            return None
+        try:
+            process_model = ProcessModelService.get_process_model(identifier)
+        except ProcessEntityNotFoundError:
+            # The next full cache refresh removes the schedule.
+            current_app.logger.warning(
+                f"Skipping the scheduled run of '{identifier}' at {run_at}: the process model does not exist."
+            )
+            return None
+        user = UserService.find_or_create_system_user()
+        process_instance, _ = ProcessInstanceService.create_process_instance(process_model, user, start_configuration=(0, 0, 0))
+        current_app.logger.info(f"Started process instance {process_instance.id} of '{identifier}' for its run at {run_at}.")
+        return process_instance
 
     def remove_stale_locks(self) -> None:
         """If something has been locked for a certain amount of time it is probably stale so unlock it."""

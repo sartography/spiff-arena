@@ -20,7 +20,6 @@ from spiffworkflow_backend.models.process_instance import ProcessInstanceModel
 from spiffworkflow_backend.services.custom_service_task import CustomServiceTask
 from spiffworkflow_backend.services.process_instance_queue_service import ProcessInstanceQueueService
 from spiffworkflow_backend.services.process_instance_runtime import ProcessInstanceRuntime
-from spiffworkflow_backend.services.process_instance_service import ProcessInstanceService
 from spiffworkflow_backend.services.service_task_delegate import ServiceTaskDelegate
 from spiffworkflow_backend.services.service_task_delegate import ServiceTaskDelegateService
 
@@ -58,9 +57,7 @@ class ServiceTaskService:
                 if ProcessInstanceMigrator.run(process_instance):
                     db.session.refresh(process_instance)
 
-                runtime = ProcessInstanceRuntime(
-                    process_instance, workflow_completed_handler=ProcessInstanceService.schedule_next_process_model_cycle
-                )
+                runtime = ProcessInstanceRuntime(process_instance)
                 spiff_task = runtime.get_task_by_guid(task_guid)
 
                 if spiff_task is None:

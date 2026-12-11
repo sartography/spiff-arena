@@ -15,6 +15,7 @@ from spiffworkflow_backend.models.process_model import ProcessModelInfo
 from spiffworkflow_backend.models.reference_cache import ReferenceCacheModel
 from spiffworkflow_backend.services.file_system_service import FileSystemService
 from spiffworkflow_backend.services.message_definition_service import MessageDefinitionService
+from spiffworkflow_backend.services.process_model_schedule_service import ProcessModelScheduleService
 from spiffworkflow_backend.services.process_model_service import ProcessModelService
 from spiffworkflow_backend.services.reference_cache_service import ReferenceCacheService
 from spiffworkflow_backend.services.spec_file_service import SpecFileService
@@ -34,6 +35,9 @@ class DataSetupService:
         from the database.
         """
         started_at = time.monotonic()
+        # Files changed after this were saved during the refresh, which then leaves their schedules alone.
+        files_read_from = time.time()
+        process_models_read: list[str] = []
         process_model_count = 0
         failing_process_models = []
         files = FileSystemService.walk_files_from_root_path(True, None)
@@ -46,6 +50,7 @@ class DataSetupService:
             if FileSystemService.is_process_model_json_file(file):
                 process_model = ProcessModelService.get_process_model_from_path(file)
                 process_model_count += 1
+                process_models_read.append(process_model.id)
                 # Use the common processing logic
                 model_refs, model_failures = cls._extract_process_model_references(process_model, reference_objects)
                 references.extend(model_refs)
@@ -82,7 +87,12 @@ class DataSetupService:
         MessageDefinitionService.save_all_message_models(all_message_models, usage_map)
         db.session.commit()
 
+        # Models whose files did not parse keep their schedules until they parse again.
+        unparsed = [failure[0] for failure in failing_process_models]
         cls._update_process_model_caches_for_references(references, failing_process_models)
+        cls._sync_process_model_schedules(
+            references, unparsed=unparsed, full_refresh_read=process_models_read, files_changed_since=files_read_from
+        )
         current_app.logger.info(
             f"Refreshed process model caches: {process_model_count} process models, {len(references)} references,"
             f" {len(failing_process_models)} failures, in {time.monotonic() - started_at:.1f}s"
@@ -103,6 +113,7 @@ class DataSetupService:
             cls._update_process_model_caches_for_references(references, failing_process_models)
             if not model_failures:
                 cls._update_message_usage_for_process_model(process_model_id, references)
+                cls._sync_process_model_schedules(references, process_model_id=process_model_id)
         except Exception as ex:
             failing_process_models.append((process_model_id, str(ex)))
 
@@ -362,6 +373,43 @@ class DataSetupService:
             )
 
         return references, failing_process_models
+
+    @classmethod
+    def _sync_process_model_schedules(
+        cls,
+        references: list,
+        *,
+        unparsed: list[str] | None = None,
+        full_refresh_read: list[str] | None = None,
+        files_changed_since: float | None = None,
+        process_model_id: str | None = None,
+    ) -> None:
+        """Bring the schedules in step with the references: all models (a full refresh), or one (process_model_id).
+
+        A timer that cannot be scheduled is logged, so a save or git pull does not fail on it. A database error is
+        raised for one model, so the save reports it; a full refresh logs it and goes on.
+        """
+        try:
+            expressions, schedule_failures = ProcessModelScheduleService.cycle_expressions_by_process_model(references)
+            if process_model_id is not None:
+                # A model whose files no longer have a cycle timer, or no primary process, loses its schedule.
+                expressions.setdefault(process_model_id, None)
+            schedule_failures.extend(
+                ProcessModelScheduleService.sync_process_model_schedules(
+                    expressions,
+                    full_refresh_read=full_refresh_read,
+                    unparsed=unparsed or [],
+                    files_changed_since=files_changed_since,
+                )
+            )
+        except Exception:
+            db.session.rollback()
+            if process_model_id is not None:
+                raise
+            current_app.logger.exception("Failed to update the process model schedules")
+            return
+        for location, error in schedule_failures:
+            current_app.logger.warning(f"Process model schedule for {location}: {error}")
 
     @classmethod
     def _update_process_model_caches_for_references(cls, references: list, failing_process_models: list) -> None:

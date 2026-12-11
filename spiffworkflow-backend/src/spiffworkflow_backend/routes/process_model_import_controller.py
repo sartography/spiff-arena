@@ -1,6 +1,7 @@
 from flask import g
 
 from spiffworkflow_backend.exceptions.api_error import ApiError
+from spiffworkflow_backend.services.data_setup_service import DataSetupService
 from spiffworkflow_backend.services.git_service import GitService
 from spiffworkflow_backend.services.process_model_import_service import ModelAliasNotFoundError
 from spiffworkflow_backend.services.process_model_import_service import ProcessModelImportService
@@ -35,5 +36,15 @@ def process_model_import(modified_process_group_id: str, body: dict) -> tuple[di
         f"({repository_url}) into {unmodified_process_group_id}"
     )
     GitService.commit_on_save(commit_message)
+
+    # Includes the model's schedule, if it has a cycle timer.
+    refresh_failures = DataSetupService.refresh_single_process_model_cache(process_model.id)
+    if refresh_failures:
+        details = "; ".join(f"{location}: {error}" for location, error in refresh_failures)
+        raise ApiError(
+            error_code="process_model_cache_refresh_failed",
+            message=f"Imported {process_model.id} but could not refresh its cache: {details}",
+            status_code=500,
+        )
 
     return {"process_model": process_model.to_dict(), "import_source": repository_url}, 201
