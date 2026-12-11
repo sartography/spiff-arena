@@ -163,12 +163,27 @@ def process_model_update(
         if process_model.primary_file_name != body_filtered["primary_file_name"]:
             update_primary_bpmn_file = True
 
+    original_primary = {
+        "primary_file_name": process_model.primary_file_name,
+        "primary_process_id": process_model.primary_process_id,
+    }
     ProcessModelService.update_process_model(process_model, body_filtered)
 
     # update the file to ensure we get the correct process id if the primary file changed.
     if update_primary_bpmn_file and process_model.primary_file_name:
         primary_file_contents = SpecFileService.get_data(process_model, process_model.primary_file_name)
-        SpecFileService.update_file(process_model, process_model.primary_file_name, primary_file_contents)
+        try:
+            SpecFileService.update_file(process_model, process_model.primary_file_name, primary_file_contents)
+        except Exception as exception:
+            # The file cannot be primary (for example, two cycle timers): keep the old primary.
+            ProcessModelService.update_process_model(process_model, original_primary)
+            if isinstance(exception, ProcessModelFileInvalidError):
+                raise ApiError(
+                    error_code="process_model_file_invalid",
+                    message=f"Cannot make {body_filtered['primary_file_name']} the primary file: {exception}",
+                    status_code=400,
+                ) from exception
+            raise
 
     # The primary process decides the model's schedule.
     refresh_failures: list = []

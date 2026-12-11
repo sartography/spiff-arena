@@ -6,6 +6,7 @@ at each run time. Run times that pass while the backend is down or an earlier ru
 User-facing rules: docs/reference/bpmn/timer_events.md.
 """
 
+import ast
 import math
 import os
 import re
@@ -20,7 +21,6 @@ from spiffworkflow_backend.models.process_model_schedule import ProcessModelSche
 from spiffworkflow_backend.models.reference_cache import START_TIMER_CYCLES_PROPERTY
 from spiffworkflow_backend.models.reference_cache import Reference
 from spiffworkflow_backend.services.file_system_service import FileSystemService
-from spiffworkflow_backend.services.process_instance_script_engine import CustomBpmnScriptEngine
 from spiffworkflow_backend.services.process_model_service import ProcessModelService
 
 
@@ -29,8 +29,6 @@ class ProcessModelScheduleError(Exception):
 
 
 class ProcessModelScheduleService:
-    _engine: CustomBpmnScriptEngine | None = None
-
     @classmethod
     def cycle_expressions_by_process_model(
         cls, references: Iterable[Reference]
@@ -131,6 +129,11 @@ class ProcessModelScheduleService:
                 continue
             if saved_during_refresh(process_model_identifier):
                 continue
+            if full_refresh_read is not None and not ProcessModelService.is_process_model_identifier(process_model_identifier):
+                # Deleted or moved after the refresh read it.
+                if schedule is not None:
+                    db.session.delete(schedule)
+                continue
             try:
                 max_runs, start_at, interval = cls.parse_cycle(expression)
             except Exception as exception:
@@ -174,10 +177,14 @@ class ProcessModelScheduleService:
 
     @classmethod
     def parse_cycle(cls, expression: str) -> tuple[int | None, int, int]:
-        """Evaluate a timeCycle expression and return (max runs or None, start in epoch seconds, interval in seconds)."""
-        evaluated = cls._script_engine().environment.evaluate(expression, {})
+        """Read a quoted timeCycle value and return (max runs or None, start in epoch seconds, interval in seconds)."""
+        # A literal, never evaluated: whoever can edit a model must not run code by saving it.
+        try:
+            evaluated = ast.literal_eval(expression.strip())
+        except (SyntaxError, ValueError) as exception:
+            raise ProcessModelScheduleError('it is not a quoted value, such as "R/2026-11-09T00:00:00Z/P1D"') from exception
         if not isinstance(evaluated, str):
-            raise ProcessModelScheduleError(f"it evaluates to {evaluated!r}, not a string")
+            raise ProcessModelScheduleError(f"it is {evaluated!r}, not a string")
         repetitions, start, duration = TimerEventDefinition.parse_iso_recurring_interval(cls._utc_offset_for_z(evaluated))
         interval_in_seconds = int(duration.total_seconds())
         if interval_in_seconds <= 0:
@@ -190,12 +197,6 @@ class ProcessModelScheduleService:
     def _utc_offset_for_z(cls, expression: str) -> str:
         """Write a time's Z suffix as +00:00: datetime.fromisoformat reads Z only from Python 3.11 on."""
         return re.sub(r"(\d)[Zz](?=/|--|$)", r"\1+00:00", expression)
-
-    @classmethod
-    def _script_engine(cls) -> CustomBpmnScriptEngine:
-        if cls._engine is None:
-            cls._engine = CustomBpmnScriptEngine()
-        return cls._engine
 
     @classmethod
     def next_run_at(cls, schedule: ProcessModelScheduleModel, at_or_after: int) -> int | None:

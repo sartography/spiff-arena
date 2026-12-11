@@ -28,13 +28,16 @@ from spiffworkflow_backend.services.file_system_service import FileSystemService
 from spiffworkflow_backend.services.process_instance_runtime import ProcessInstanceRuntime
 from spiffworkflow_backend.services.process_instance_service import ProcessInstanceService
 from spiffworkflow_backend.services.process_model_import_service import ProcessModelImportService
+from spiffworkflow_backend.services.process_model_schedule_service import ProcessModelScheduleError
 from spiffworkflow_backend.services.process_model_schedule_service import ProcessModelScheduleService
+from spiffworkflow_backend.services.process_model_service import ProcessModelService
 from spiffworkflow_backend.services.spec_file_service import SpecFileService
 from spiffworkflow_backend.services.user_service import UserService
 from tests.spiffworkflow_backend.helpers.base_test import BaseTest
 from tests.spiffworkflow_backend.helpers.test_data import load_test_spec
 
 HOUR = 3600
+QUEUE_FUNCTION = "spiffworkflow_backend.background_processing.background_processing_service.queue_process_instance_if_appropriate"
 # The fixture's timer: "R/2020-01-01T00:00:00Z/PT1H", so runs fall on the hour.
 FIXTURE_START = 1577836800
 
@@ -82,6 +85,32 @@ class TestProcessModelSchedules(BaseTest):
 
         BackgroundProcessingService.do_start_scheduled_process_model_runs()
         assert len(self._instances(process_model)) == 1
+
+    def test_a_started_run_is_queued_for_celery_right_away(self, app: Flask, with_db_and_bpmn_file_cleanup: None) -> None:
+        process_model = self._load_cycle_model()
+        self._make_due(process_model)
+
+        with patch(QUEUE_FUNCTION, return_value=True) as queue:
+            BackgroundProcessingService.do_start_scheduled_process_model_runs()
+            (instance,) = self._instances(process_model)
+            queue.assert_called_once_with(instance)
+
+            # A skipped run time queues nothing.
+            self._make_due(process_model)
+            BackgroundProcessingService.do_start_scheduled_process_model_runs()
+            queue.assert_called_once()
+
+    def test_a_run_that_cannot_be_queued_is_still_started(self, app: Flask, with_db_and_bpmn_file_cleanup: None) -> None:
+        process_model = self._load_cycle_model()
+        self._make_due(process_model)
+
+        with patch(QUEUE_FUNCTION, side_effect=Exception("broker is down")):
+            BackgroundProcessingService.do_start_scheduled_process_model_runs()
+
+        # The not-started poll runs it.
+        (instance,) = self._instances(process_model)
+        assert instance.status == ProcessInstanceStatus.not_started.value
+        assert self._schedule(process_model).next_run_at_in_seconds is not None
 
     def test_a_run_time_is_skipped_while_an_earlier_run_has_not_finished(
         self, app: Flask, with_db_and_bpmn_file_cleanup: None
@@ -270,13 +299,14 @@ class TestProcessModelSchedules(BaseTest):
         db.session.commit()
         real_start = BackgroundProcessingService._start_scheduled_process_model_run
 
-        def start_and_let_another_scheduler_claim_the_second(identifier: str, due_at: int | None) -> None:
-            real_start(identifier, due_at)
+        def start_and_let_another_scheduler_claim_the_second(identifier: str, due_at: int | None) -> ProcessInstanceModel | None:
+            process_instance = real_start(identifier, due_at)
             if identifier == first.id:
                 # Another scheduler claims the second schedule's run time, moving it to the next hour.
                 ProcessModelScheduleModel.query.filter_by(process_model_identifier=second.id).update(
                     {"next_run_at_in_seconds": NEXT_HOUR}, synchronize_session=False
                 )
+            return process_instance
 
         with patch.object(
             BackgroundProcessingService,
@@ -355,6 +385,26 @@ class TestProcessModelSchedules(BaseTest):
         DataSetupService.refresh_process_model_caches()
         schedules = ProcessModelScheduleModel.query.all()
         assert [schedule.bpmn_timer_expression for schedule in schedules] == ([] if timer_saved is None else [timer_saved])
+
+    def test_a_full_refresh_does_not_schedule_a_model_deleted_while_it_ran(
+        self, app: Flask, with_db_and_bpmn_file_cleanup: None
+    ) -> None:
+        process_model = self._load_cycle_model()
+        real_sync = ProcessModelScheduleService.sync_process_model_schedules
+
+        def delete_after_the_refresh_read_the_files(*args: Any, **kwargs: Any) -> list[tuple[str, str]]:
+            # As the delete route does it: remove the files and the schedule.
+            shutil.rmtree(FileSystemService.full_path_from_id(process_model.id))
+            ProcessModelScheduleService.remove_schedules(process_model.id)
+            db.session.commit()
+            return real_sync(*args, **kwargs)
+
+        with patch.object(
+            ProcessModelScheduleService, "sync_process_model_schedules", side_effect=delete_after_the_refresh_read_the_files
+        ):
+            DataSetupService.refresh_process_model_caches()
+
+        assert ProcessModelScheduleModel.query.count() == 0
 
     def test_a_poll_that_lands_exactly_on_a_run_time_starts_it_once(
         self, app: Flask, with_db_and_bpmn_file_cleanup: None
@@ -627,6 +677,32 @@ class TestProcessModelSchedules(BaseTest):
         assert SpecFileService.get_data(process_model, "cycle_timer.bpmn") == original
         assert ProcessModelScheduleModel.query.one().bpmn_timer_expression == '"R/2020-01-01T00:00:00Z/PT1H"'
 
+    def test_making_a_file_with_two_cycle_timers_primary_is_refused_and_keeps_the_old_primary(
+        self, app: Flask, client: TestClient, with_db_and_bpmn_file_cleanup: None, with_super_admin_user: UserModel
+    ) -> None:
+        process_model = self._load_cycle_model()
+        other = self._with_second_cycle_timer(SpecFileService.get_data(process_model, "cycle_timer.bpmn")).replace(
+            b'"cycle_timer"', b'"other_process"'
+        )
+        response = client.post(
+            f"/v1.0/process-models/{process_model.modified_process_model_identifier()}/files",
+            files=[("file", ("other.bpmn", other))],
+            headers=self.logged_in_headers(with_super_admin_user),
+        )
+        assert response.status_code == 201
+
+        response = client.put(
+            f"/v1.0/process-models/{process_model.modified_process_model_identifier()}",
+            headers=self.logged_in_headers(with_super_admin_user),
+            json={"primary_file_name": "other.bpmn"},
+        )
+
+        assert response.status_code == 400
+        assert "Cannot make other.bpmn the primary file" in response.json()["message"]
+        reloaded = ProcessModelService.get_process_model(process_model.id)
+        assert (reloaded.primary_file_name, reloaded.primary_process_id) == ("cycle_timer.bpmn", "cycle_timer")
+        assert ProcessModelScheduleModel.query.one().bpmn_timer_expression == '"R/2020-01-01T00:00:00Z/PT1H"'
+
     def test_saving_another_file_with_two_cycle_timers_is_allowed(
         self, app: Flask, client: TestClient, with_db_and_bpmn_file_cleanup: None, with_super_admin_user: UserModel
     ) -> None:
@@ -723,6 +799,16 @@ class TestProcessModelSchedules(BaseTest):
         schedule = self._schedule(process_model)
         assert schedule.timer_start_at_in_seconds == 4070908800  # 2099-01-01T00:00:00Z
         assert schedule.next_run_at_in_seconds == 4070908800
+
+    def test_a_timer_is_read_as_a_literal_and_never_evaluated(self, app: Flask) -> None:
+        assert ProcessModelScheduleService.parse_cycle(' "R3/2020-01-01T00:00:00Z/PT1H" ') == (3, FIXTURE_START, HOUR)
+        side_effect = "(__builtins__['__import__'].__globals__['os'].getcwd(), 'R/2020-01-01T00:00:00Z/PT1H')[1]"
+        with patch("os.getcwd") as getcwd:
+            with pytest.raises(ProcessModelScheduleError, match="not a quoted value"):
+                ProcessModelScheduleService.parse_cycle(side_effect)
+        getcwd.assert_not_called()
+        with pytest.raises(ProcessModelScheduleError, match="not a string"):
+            ProcessModelScheduleService.parse_cycle("3600")
 
     def test_a_utc_time_with_z_is_read_on_every_python_version(self, app: Flask) -> None:
         # datetime.fromisoformat reads a Z only from Python 3.11 on.

@@ -105,12 +105,28 @@ class BackgroundProcessingService:
             try:
                 if not cls._claim_scheduled_run(schedule_id, due_at, expression, next_run_at, now):
                     continue
-                cls._start_scheduled_process_model_run(identifier, due_at)
+                process_instance = cls._start_scheduled_process_model_run(identifier, due_at)
                 db.session.commit()
             except Exception:
                 # This run time is missed; the other schedules go on.
                 current_app.logger.exception(f"Failed to start the scheduled run of '{identifier}'")
                 db.session.rollback()
+                continue
+            if process_instance is not None:
+                cls._queue_scheduled_process_instance(process_instance)
+
+    @classmethod
+    def _queue_scheduled_process_instance(cls, process_instance: ProcessInstanceModel) -> None:
+        """With celery, run the new instance now; otherwise, or if this fails, the not-started poll runs it.
+
+        That poll waits until an instance is a minute old, so without this a run would start a minute or two late.
+        """
+        try:
+            queue_process_instance_if_appropriate(process_instance)
+        except Exception:
+            current_app.logger.exception(
+                f"Failed to queue process instance {process_instance.id}; the not-started poll will run it."
+            )
 
     @classmethod
     def _claim_scheduled_run(
@@ -132,7 +148,8 @@ class BackgroundProcessingService:
         return bool(claimed == 1)
 
     @classmethod
-    def _start_scheduled_process_model_run(cls, identifier: str, due_at: int | None) -> None:
+    def _start_scheduled_process_model_run(cls, identifier: str, due_at: int | None) -> ProcessInstanceModel | None:
+        """Create the run's process instance; None if the run is skipped."""
         run_at = datetime.fromtimestamp(due_at or 0, timezone.utc).isoformat()
         unfinished = ProcessInstanceModel.query.filter(
             ProcessInstanceModel.process_model_identifier == identifier,
@@ -143,7 +160,7 @@ class BackgroundProcessingService:
             current_app.logger.info(
                 f"Skipping the scheduled run of '{identifier}' at {run_at}: process instance {unfinished.id} has not finished."
             )
-            return
+            return None
         try:
             process_model = ProcessModelService.get_process_model(identifier)
         except ProcessEntityNotFoundError:
@@ -151,10 +168,11 @@ class BackgroundProcessingService:
             current_app.logger.warning(
                 f"Skipping the scheduled run of '{identifier}' at {run_at}: the process model does not exist."
             )
-            return
+            return None
         user = UserService.find_or_create_system_user()
         process_instance, _ = ProcessInstanceService.create_process_instance(process_model, user, start_configuration=(0, 0, 0))
         current_app.logger.info(f"Started process instance {process_instance.id} of '{identifier}' for its run at {run_at}.")
+        return process_instance
 
     def remove_stale_locks(self) -> None:
         """If something has been locked for a certain amount of time it is probably stale so unlock it."""
