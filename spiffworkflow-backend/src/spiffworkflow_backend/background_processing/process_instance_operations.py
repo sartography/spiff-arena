@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import time
 from dataclasses import dataclass
-from enum import Enum
+from enum import StrEnum
 
 from flask import current_app
 
@@ -24,7 +24,7 @@ from spiffworkflow_backend.services.process_model_service import ProcessModelSer
 from spiffworkflow_backend.services.workflow_execution_service import TaskRunnability
 
 
-class BackgroundOperationOutcome(str, Enum):
+class BackgroundOperationOutcome(StrEnum):
     success = "success"
     skipped = "skipped"
     locked = "locked"

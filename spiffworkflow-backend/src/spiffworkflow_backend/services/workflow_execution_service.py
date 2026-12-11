@@ -2,7 +2,6 @@ from __future__ import annotations
 
 import concurrent.futures
 import cProfile
-import sys
 import threading
 import time
 from abc import abstractmethod
@@ -12,13 +11,6 @@ from pstats import SortKey
 from threading import Lock
 from typing import Any
 from uuid import UUID
-
-# ExceptionGroup is built-in in Python 3.11+, but needs backport for 3.10
-if sys.version_info < (3, 11):
-    try:
-        from exceptiongroup import ExceptionGroup
-    except ImportError:
-        pass  # Runtime will catch NameError if not available
 
 import flask.app
 from flask import current_app
@@ -364,19 +356,11 @@ class ExecutionStrategy:
                 self.delegate.did_complete_task(spiff_task)
 
             if exceptions:
-                # Try to use ExceptionGroup (Python 3.11+), fall back to raising first exception
-                try:
-                    if len(exceptions) == 1:
-                        raise exceptions[0]
-                    else:
-                        exception_strings = [str(exception) for exception in exceptions]
-                        msg = f"{len(exceptions)} task(s) failed during parallel {exception_strings}"
-                        raise ExceptionGroup(msg, exceptions)
-                except NameError:
-                    if len(exceptions) > 1:
-                        for exc in exceptions[1:]:
-                            current_app.logger.error(f"Additional task failure during parallel execution: {exc}", exc_info=exc)
-                    raise exceptions[0] from None
+                if len(exceptions) == 1:
+                    raise exceptions[0]
+                exception_strings = [str(exception) for exception in exceptions]
+                msg = f"{len(exceptions)} task(s) failed during parallel {exception_strings}"
+                raise ExceptionGroup(msg, exceptions)
 
     def _run_engine_steps_without_threads(
         self, engine_steps: list[SpiffTask], process_instance: ProcessInstanceModel, user: UserModel | None

@@ -7,7 +7,7 @@ readme = "README.rst"
 classifiers = [
     "Development Status :: 4 - Beta",
 ]
-requires-python = ">=3.10"
+requires-python = ">=3.11"
 
 authors = [{ name = "Sartography", email = "sartography@users.noreply.github.com" }]
 
@@ -23,7 +23,6 @@ dependencies = [
     "flask-restful >=0.3.9",
     "SpiffWorkflow>=3.1.3a1",
     "sentry-sdk[flask] >=2.26",
-    "typing-extensions >= 4.12.2",
     "spiffworkflow-connector-command",
     "werkzeug >= 3.1.6",
     "connexion[swagger-ui, flask, uvicorn] == 3.3.0",
@@ -118,7 +117,7 @@ constraint-dependencies = [
     "python-dotenv>=1.2.2",
     "python-multipart>=0.0.26",
     "joserfc>=1.7.6",
-    "filelock>=4.2.1; python_version >= '3.11'", # Patched filelock releases require Python 3.11+.
+    "filelock>=4.2.1",
 ]
 
 [project.scripts]
@@ -228,8 +227,8 @@ lint.ignore = [
 
 line-length = 130
 
-# target python 3.10
-target-version = "py310"
+# target python 3.11
+target-version = "py311"
 
 exclude = [
   "migrations"

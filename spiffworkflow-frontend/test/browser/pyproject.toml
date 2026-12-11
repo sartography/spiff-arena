@@ -2,7 +2,7 @@
 name = "civitos-browser-tests"
 version = "0.1.0"
 description = "Playwright browser tests"
-requires-python = ">=3.10"
+requires-python = ">=3.11"
 dependencies = [
     "axe-playwright-python>=0.1.8",
     "pytest-playwright",

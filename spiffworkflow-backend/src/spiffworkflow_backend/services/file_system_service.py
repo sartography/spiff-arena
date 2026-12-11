@@ -2,8 +2,8 @@ import json
 import os
 from collections.abc import Callable
 from collections.abc import Generator
+from datetime import UTC
 from datetime import datetime
-from datetime import timezone
 from typing import Any
 
 from flask import current_app
@@ -256,7 +256,7 @@ class FileSystemService:
     def _last_modified(file_path: str) -> datetime:
         # Returns the last modified date of the given file.
         timestamp = os.path.getmtime(file_path)
-        return datetime.fromtimestamp(timestamp, timezone.utc)
+        return datetime.fromtimestamp(timestamp, UTC)
 
     @staticmethod
     def file_type(file_name: str) -> FileType:

@@ -2,57 +2,37 @@ import base64
 import enum
 import json
 import secrets
-import sys
 import time
 from hashlib import sha256
 from hmac import HMAC
 from hmac import compare_digest
 from string import Formatter
 from typing import Any
+from typing import NotRequired
+from typing import TypedDict
 from typing import cast
 from urllib.parse import parse_qsl
 from urllib.parse import urlencode
 from urllib.parse import urlsplit
 from urllib.parse import urlunsplit
 
-if sys.version_info < (3, 11):
-    from typing_extensions import NotRequired
-    from typing_extensions import TypedDict
-else:
-    from typing import NotRequired
-    from typing import TypedDict
-
+import jwt
+import requests
 from cryptography.hazmat.backends import default_backend
 from cryptography.hazmat.primitives.asymmetric import rsa
 from cryptography.x509 import load_der_x509_certificate
-from flask import url_for
-from security import safe_requests  # type: ignore
-
-from spiffworkflow_backend.constants import SPIFF_OPEN_ID_KEY_ID
-from spiffworkflow_backend.models.user import SPIFF_GENERATED_JWT_ALGORITHM
-from spiffworkflow_backend.models.user import SPIFF_GENERATED_JWT_AUDIENCE
-from spiffworkflow_backend.models.user import SPIFF_GENERATED_JWT_KEY_ID
-from spiffworkflow_backend.models.user import UserModel
-
-if sys.version_info < (3, 11):
-    from typing_extensions import NotRequired
-    from typing_extensions import TypedDict
-else:
-    from typing import NotRequired
-    from typing import TypedDict
-
-
-import jwt
-import requests
 from flask import current_app
 from flask import g
 from flask import redirect
 from flask import request
+from flask import url_for
 from jwt.types import Options
 from prometheus_client import Counter
+from security import safe_requests  # type: ignore
 from werkzeug.wrappers import Response
 
 from spiffworkflow_backend.config import HTTP_REQUEST_TIMEOUT_SECONDS
+from spiffworkflow_backend.constants import SPIFF_OPEN_ID_KEY_ID
 from spiffworkflow_backend.exceptions.api_error import ApiError
 from spiffworkflow_backend.exceptions.error import OpenIdConnectionError
 from spiffworkflow_backend.exceptions.error import PkceCodeVerifierStorageError
@@ -64,6 +44,10 @@ from spiffworkflow_backend.helpers.public_api_urls import build_public_api_v1_ur
 from spiffworkflow_backend.models.db import db
 from spiffworkflow_backend.models.pkce_code_verifier import PkceCodeVerifierModel
 from spiffworkflow_backend.models.refresh_token import RefreshTokenModel
+from spiffworkflow_backend.models.user import SPIFF_GENERATED_JWT_ALGORITHM
+from spiffworkflow_backend.models.user import SPIFF_GENERATED_JWT_AUDIENCE
+from spiffworkflow_backend.models.user import SPIFF_GENERATED_JWT_KEY_ID
+from spiffworkflow_backend.models.user import UserModel
 from spiffworkflow_backend.services.authorization_service import AuthorizationService
 from spiffworkflow_backend.services.user_service import UserService
 

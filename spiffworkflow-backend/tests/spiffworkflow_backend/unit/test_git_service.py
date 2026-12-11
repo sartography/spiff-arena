@@ -1,19 +1,12 @@
 """Process Model."""
 
-import sys
 from collections.abc import Generator
 from types import SimpleNamespace
+from typing import NotRequired
+from typing import TypedDict
 from unittest.mock import call
 
 import pytest
-
-if sys.version_info < (3, 11):
-    from typing_extensions import NotRequired
-    from typing_extensions import TypedDict
-else:
-    from typing import NotRequired
-    from typing import TypedDict
-
 from flask.app import Flask
 from flask.testing import FlaskClient
 from pytest_mock import MockerFixture

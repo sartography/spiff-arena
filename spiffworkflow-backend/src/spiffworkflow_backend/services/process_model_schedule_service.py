@@ -219,7 +219,7 @@ class ProcessModelScheduleService:
 
     @classmethod
     def _utc_offset_for_z(cls, expression: str) -> str:
-        """Write a time's Z suffix as +00:00: datetime.fromisoformat reads Z only from Python 3.11 on."""
+        """Write a time's Z suffix as +00:00: datetime.fromisoformat reads a lowercase z only from Python 3.12 on."""
         return re.sub(r"(\d)[Zz](?=/|--|$)", r"\1+00:00", expression)
 
     @classmethod

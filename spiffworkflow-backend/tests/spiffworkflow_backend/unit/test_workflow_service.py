@@ -1,7 +1,7 @@
 from collections.abc import Generator
+from datetime import UTC
 from datetime import datetime
 from datetime import timedelta
-from datetime import timezone
 
 import pytest
 from SpiffWorkflow.bpmn.workflow import BpmnWorkflow  # type: ignore
@@ -30,7 +30,7 @@ BPMN_WRAPPER = """
 
 @pytest.fixture()
 def now_in_utc() -> Generator[datetime, None, None]:
-    yield datetime.now(timezone.utc)
+    yield datetime.now(UTC)
 
 
 @pytest.fixture()

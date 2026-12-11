@@ -1,6 +1,6 @@
 import time
+from datetime import UTC
 from datetime import datetime
-from datetime import timezone
 
 import flask
 from flask import current_app
@@ -159,7 +159,7 @@ class BackgroundProcessingService:
     @classmethod
     def _start_scheduled_process_model_run(cls, identifier: str, due_at: int | None) -> ProcessInstanceModel | None:
         """Create the run's process instance; None if the run is skipped."""
-        run_at = datetime.fromtimestamp(due_at or 0, timezone.utc).isoformat()
+        run_at = datetime.fromtimestamp(due_at or 0, UTC).isoformat()
         unfinished = ProcessInstanceModel.query.filter(
             ProcessInstanceModel.process_model_identifier == identifier,
             # Errored, terminated and suspended runs do not hold up the schedule.
