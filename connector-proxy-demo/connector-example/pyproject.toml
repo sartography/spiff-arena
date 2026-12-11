@@ -4,7 +4,7 @@ version = "1.0.0"
 description = "Example Connector for SpiffWorkflow Service Tasks"
 authors = [{ name = "Jon Herron", email = "jon.herron@yahoo.com" }]
 readme = "README.md"
-requires-python = ">=3.10,<4"
+requires-python = ">=3.11,<4"
 dependencies = ["spiffworkflow-connector-command"]
 
 [tool.uv.sources]
@@ -40,8 +40,8 @@ ignore = [
 
 line-length = 130
 
-# target python 3.10
-target-version = "py310"
+# target python 3.11
+target-version = "py311"
 
 exclude = [
   "migrations"

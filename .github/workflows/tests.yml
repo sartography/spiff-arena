@@ -84,7 +84,6 @@ jobs:
           - { python: "3.12", os: "ubuntu-26.04", session: "mypy" }
           - { python: "3.11", os: "ubuntu-26.04", session: "safety" }
           - { python: "3.11", os: "ubuntu-26.04", session: "mypy" }
-          - { python: "3.10", os: "ubuntu-26.04", session: "mypy" }
           - {
               python: "3.11",
               os: "ubuntu-26.04",
@@ -128,17 +127,11 @@ jobs:
               session: "tests",
               database: "sqlite",
             }
-          - {
-              python: "3.10",
-              os: "ubuntu-26.04",
-              session: "tests",
-              database: "sqlite",
-            }
           # FIXME: tests cannot pass on windows and we currently cannot debug
           # since none of us have a windows box that can run the python app.
           # so ignore windows tests until we can get it fixed.
           # - {
-          #     python: "3.10",
+          #     python: "3.11",
           #     os: "windows-latest",
           #     session: "tests",
           #     database: "sqlite",
