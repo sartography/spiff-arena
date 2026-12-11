@@ -20,7 +20,12 @@ export default function ProcessInstanceCurrentTaskInfo({
   const [task, setTask] = useState<ProcessInstanceTask | null>(null);
 
   useEffect(() => {
+    // A newer processInstance replaces this effect; ignore this request's late response.
+    let isCurrent = true;
     const processTaskResult = (result: any) => {
+      if (!isCurrent) {
+        return;
+      }
       setTaskResult(result);
       setTask(result.task);
     };
@@ -29,6 +34,9 @@ export default function ProcessInstanceCurrentTaskInfo({
       successCallback: processTaskResult,
       failureCallback: (error: any) => console.error(error.message),
     });
+    return () => {
+      isCurrent = false;
+    };
   }, [processInstance]);
 
   const inlineMessage = (
