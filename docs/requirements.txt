@@ -19,9 +19,9 @@ livereload==2.7.0
 lsprotocol==2025.0.0
 markdown-it-py==4.2.0
 MarkupSafe==3.0.4
-mdit-py-plugins==0.6.1
+mdit-py-plugins==0.7.0
 mdurl==0.1.2
-myst-parser==5.1.0
+myst-parser==5.2.0
 packaging==26.3
 pygls==2.1.1
 Pygments==2.21.0
