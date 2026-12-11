@@ -120,6 +120,16 @@ const BpmnEditor = forwardRef<BpmnEditorRef, BpmnEditorInternalProps>(
     const diagramFetchedRef = useRef(false);
     const importQueueRef = useRef<Promise<void>>(Promise.resolve());
     const previousDiagramModelerRef = useRef<any>(null);
+    // Task highlighting is applied after each import and again whenever the
+    // tasks prop changes, so the latest tasks are kept in a ref for onImportDone.
+    const tasksRef = useRef(tasks);
+    // The modeler whose diagram has been imported and can take task highlights,
+    // with the process identifiers found at import time.
+    const importedModelerRef = useRef<any>(null);
+    const bpmnProcessIdentifiersRef = useRef<string[]>([]);
+    // What applyTaskHighlights added, so it can be removed before re-applying.
+    const appliedTaskMarkersRef = useRef<[string, string][]>([]);
+    const appliedTaskOverlayIdsRef = useRef<string[]>([]);
     const callbacksRef = useRef({
       onCallActivityOverlayClick,
       onDataStoresRequested,
@@ -174,6 +184,147 @@ const BpmnEditor = forwardRef<BpmnEditorRef, BpmnEditorInternalProps>(
       onSearchProcessModels,
       onServiceTasksRequested,
     ]);
+
+    // Color tasks by state and add call activity overlays, replacing whatever
+    // an earlier call added. Only valid after the diagram has been imported.
+    const applyTaskHighlights = useCallback(
+      (modeler: any, taskList: BasicTask[] | null | undefined) => {
+        const canvas = modeler.get('canvas');
+        const overlays = modeler.get('overlays');
+
+        appliedTaskMarkersRef.current.forEach(([elementId, className]) => {
+          try {
+            canvas.removeMarker(elementId, className);
+          } catch (_error) {
+            // The element is gone; nothing to remove.
+          }
+        });
+        appliedTaskMarkersRef.current = [];
+        appliedTaskOverlayIdsRef.current.forEach((overlayId) => {
+          overlays.remove(overlayId);
+        });
+        appliedTaskOverlayIdsRef.current = [];
+
+        if (!taskList) {
+          return;
+        }
+        const bpmnProcessIdentifiers = bpmnProcessIdentifiersRef.current;
+
+        function highlightBpmnIoElement(
+          task: BasicTask,
+          bpmnIoClassName: string,
+        ) {
+          if (checkTaskCanBeHighlighted(task)) {
+            if (
+              bpmnProcessIdentifiers.includes(
+                task.bpmn_process_definition_identifier,
+              )
+            ) {
+              try {
+                canvas.addMarker(task.bpmn_identifier, bpmnIoClassName);
+                appliedTaskMarkersRef.current.push([
+                  task.bpmn_identifier,
+                  bpmnIoClassName,
+                ]);
+              } catch (bpmnIoError: any) {
+                // Highlighting is best-effort; never break diagram rendering if marker application fails.
+                console.warn('Failed to add marker for BPMN element:', {
+                  bpmnIdentifier: task.bpmn_identifier,
+                  error: bpmnIoError,
+                });
+              }
+            }
+          }
+        }
+
+        function addOverlayOnCallActivity(task: BasicTask) {
+          if (
+            taskIsMultiInstanceChild(task) ||
+            !callbacksRef.current.onCallActivityOverlayClick ||
+            diagramType !== 'readonly'
+          ) {
+            return;
+          }
+          function domify(htmlString: string) {
+            const template = document.createElement('template');
+            template.innerHTML = htmlString.trim();
+            return template.content.firstChild;
+          }
+          const createCallActivityOverlay = () => {
+            const icon = convertSvgElementToHtmlString(
+              <CallActivityNavigateArrowUp />,
+            );
+            const button: any = domify(
+              `<button class="bjs-drilldown">${icon}</button>`,
+            );
+            button.addEventListener('click', (newEvent: any) => {
+              callbacksRef.current.onCallActivityOverlayClick!(task, newEvent);
+            });
+            button.addEventListener('auxclick', (newEvent: any) => {
+              callbacksRef.current.onCallActivityOverlayClick!(task, newEvent);
+            });
+            const overlayId = overlays.add(task.bpmn_identifier, 'drilldown', {
+              position: {
+                bottom: -10,
+                right: -8,
+              },
+              html: button,
+            });
+            appliedTaskOverlayIdsRef.current.push(overlayId);
+          };
+          try {
+            if (
+              bpmnProcessIdentifiers.includes(
+                task.bpmn_process_definition_identifier,
+              )
+            ) {
+              createCallActivityOverlay();
+            }
+          } catch (bpmnIoError: any) {
+            if (
+              bpmnIoError.message !==
+              "Cannot read properties of undefined (reading 'id')"
+            ) {
+              throw bpmnIoError;
+            }
+          }
+        }
+
+        taskList.forEach((task: BasicTask) => {
+          let className = '';
+          if (task.state === 'COMPLETED') {
+            className = 'completed-task-highlight';
+          } else if (['READY', 'WAITING', 'STARTED'].includes(task.state)) {
+            className = 'active-task-highlight';
+          } else if (task.state === 'CANCELLED') {
+            className = 'cancelled-task-highlight';
+          } else if (task.state === 'ERROR') {
+            className = 'errored-task-highlight';
+          }
+          if (className) {
+            highlightBpmnIoElement(task, className);
+          }
+          if (
+            task.typename === 'CallActivity' &&
+            !['FUTURE', 'LIKELY', 'MAYBE'].includes(task.state)
+          ) {
+            addOverlayOnCallActivity(task);
+          }
+        });
+      },
+      [diagramType],
+    );
+
+    // Re-highlight in place when tasks change after the diagram was imported,
+    // e.g. when the page refetches them, without re-importing or moving the view.
+    useEffect(() => {
+      tasksRef.current = tasks;
+      const modeler = importedModelerRef.current;
+      if (!modeler || modeler !== diagramModelerState) {
+        return;
+      }
+      applyTaskHighlights(modeler, tasks);
+    }, [tasks, diagramModelerState, applyTaskHighlights]);
 
     const fitViewportWithPaletteOffset = (canvas: any) => {
       const container = canvas?._container;
@@ -785,88 +936,6 @@ const BpmnEditor = forwardRef<BpmnEditorRef, BpmnEditorInternalProps>(
         console.error('ERROR:', err);
       }
 
-      function highlightBpmnIoElement(
-        canvas: any,
-        task: BasicTask,
-        bpmnIoClassName: string,
-        bpmnProcessIdentifiers: string[],
-      ) {
-        if (checkTaskCanBeHighlighted(task)) {
-          if (
-            bpmnProcessIdentifiers.includes(
-              task.bpmn_process_definition_identifier,
-            )
-          ) {
-            try {
-              canvas.addMarker(task.bpmn_identifier, bpmnIoClassName);
-            } catch (bpmnIoError: any) {
-              // Highlighting is best-effort; never break diagram rendering if marker application fails.
-              console.warn('Failed to add marker for BPMN element:', {
-                bpmnIdentifier: task.bpmn_identifier,
-                error: bpmnIoError,
-              });
-            }
-          }
-        }
-      }
-
-      function addOverlayOnCallActivity(
-        task: BasicTask,
-        bpmnProcessIdentifiers: string[],
-      ) {
-        if (
-          taskIsMultiInstanceChild(task) ||
-          !callbacksRef.current.onCallActivityOverlayClick ||
-          diagramType !== 'readonly' ||
-          !diagramModelerState
-        ) {
-          return;
-        }
-        function domify(htmlString: string) {
-          const template = document.createElement('template');
-          template.innerHTML = htmlString.trim();
-          return template.content.firstChild;
-        }
-        const createCallActivityOverlay = () => {
-          const overlays = diagramModelerState.get('overlays');
-          const icon = convertSvgElementToHtmlString(
-            <CallActivityNavigateArrowUp />,
-          );
-          const button: any = domify(
-            `<button class="bjs-drilldown">${icon}</button>`,
-          );
-          button.addEventListener('click', (newEvent: any) => {
-            callbacksRef.current.onCallActivityOverlayClick!(task, newEvent);
-          });
-          button.addEventListener('auxclick', (newEvent: any) => {
-            callbacksRef.current.onCallActivityOverlayClick!(task, newEvent);
-          });
-          overlays.add(task.bpmn_identifier, 'drilldown', {
-            position: {
-              bottom: -10,
-              right: -8,
-            },
-            html: button,
-          });
-        };
-        try {
-          if (
-            bpmnProcessIdentifiers.includes(
-              task.bpmn_process_definition_identifier,
-            )
-          ) {
-            createCallActivityOverlay();
-          }
-        } catch (bpmnIoError: any) {
-          if (
-            bpmnIoError.message !==
-            "Cannot read properties of undefined (reading 'id')"
-          ) {
-            throw bpmnIoError;
-          }
-        }
-      }
-
       function onImportDone(event: any) {
         const { error } = event;
 
@@ -887,37 +956,14 @@ const BpmnEditor = forwardRef<BpmnEditorRef, BpmnEditorInternalProps>(
           console.warn('Failed to zoom canvas on import:', error);
         }
 
-        if (tasks) {
-          const bpmnProcessIdentifiers = getBpmnProcessIdentifiers(
-            canvas.getRootElement(),
-          );
-          tasks.forEach((task: BasicTask) => {
-            let className = '';
-            if (task.state === 'COMPLETED') {
-              className = 'completed-task-highlight';
-            } else if (['READY', 'WAITING', 'STARTED'].includes(task.state)) {
-              className = 'active-task-highlight';
-            } else if (task.state === 'CANCELLED') {
-              className = 'cancelled-task-highlight';
-            } else if (task.state === 'ERROR') {
-              className = 'errored-task-highlight';
-            }
-            if (className) {
-              highlightBpmnIoElement(
-                canvas,
-                task,
-                className,
-                bpmnProcessIdentifiers,
-              );
-            }
-            if (
-              task.typename === 'CallActivity' &&
-              !['FUTURE', 'LIKELY', 'MAYBE'].includes(task.state)
-            ) {
-              addOverlayOnCallActivity(task, bpmnProcessIdentifiers);
-            }
-          });
-        }
+        bpmnProcessIdentifiersRef.current = getBpmnProcessIdentifiers(
+          canvas.getRootElement(),
+        );
+        // The import cleared any earlier markers and overlays.
+        appliedTaskMarkersRef.current = [];
+        appliedTaskOverlayIdsRef.current = [];
+        importedModelerRef.current = diagramModelerState;
+        applyTaskHighlights(diagramModelerState, tasksRef.current);
       }
 
       function dmnTextHandler(text: string) {
@@ -992,7 +1038,7 @@ const BpmnEditor = forwardRef<BpmnEditorRef, BpmnEditorInternalProps>(
       fileName,
       performingXmlUpdates,
       modifiedProcessModelId,
-      tasks,
+      applyTaskHighlights,
       url,
     ]);
 

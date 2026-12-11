@@ -42,6 +42,8 @@ type OwnProps = {
   hideIfNoTasks?: boolean;
   paginationClassName?: string;
   paginationQueryParamPrefix?: string;
+  // Change it to load the tasks again. The shown tasks stay until the new ones arrive.
+  refreshKey?: number;
   shouldPaginateTable?: boolean;
   showActionsColumn?: boolean;
   showCompletedBy?: boolean;
@@ -68,6 +70,7 @@ export default function TaskListTable({
   hideIfNoTasks = false,
   paginationClassName,
   paginationQueryParamPrefix,
+  refreshKey,
   shouldPaginateTable = true,
   showActionsColumn = true,
   showCompletedBy = false,
@@ -105,6 +108,8 @@ export default function TaskListTable({
   const userEmail = UserService.getUserEmail();
 
   useEffect(() => {
+    // A refresh or new params replace this effect; ignore its late responses.
+    let isCurrent = true;
     const getTasks = () => {
       const { page, perPage } = getPageInfoFromSearchParams(
         searchParams,
@@ -113,6 +118,9 @@ export default function TaskListTable({
         paginationQueryParamPrefix,
       );
       const setTasksFromResult = (result: any) => {
+        if (!isCurrent) {
+          return;
+        }
         setTasks(result.results);
         setPagination(result.pagination);
       };
@@ -126,20 +134,25 @@ export default function TaskListTable({
       });
     };
     getTasks();
+    let stopAutoReload: (() => void) | undefined;
     if (autoReload) {
-      return refreshAtInterval(
+      stopAutoReload = refreshAtInterval(
         DateAndTimeService.REFRESH_INTERVAL_SECONDS,
         DateAndTimeService.REFRESH_TIMEOUT_SECONDS,
         getTasks,
       );
     }
-    return undefined;
+    return () => {
+      isCurrent = false;
+      stopAutoReload?.();
+    };
   }, [
     additionalParams,
     apiPath,
     autoReload,
     defaultPerPage,
     paginationQueryParamPrefix,
+    refreshKey,
     searchParams,
   ]);
 
