@@ -89,9 +89,8 @@ class BackgroundProcessingService:
             .order_by(ProcessModelScheduleModel.next_run_at_in_seconds)
             .all()
         )
-        # Read everything first: each claim commits, which expires these rows, and reloading one later would see what
-        # another scheduler wrote meanwhile (such as its next run time, which this one would then claim early).
-        # Run times that passed while a run waited, or while the backend was down, are skipped.
+        # Read everything before the first claim commits: a row reloaded after it could hold another scheduler's next
+        # run time, which this one would then claim early. Run times already past are skipped.
         runs = [
             (
                 schedule.id,
@@ -109,8 +108,7 @@ class BackgroundProcessingService:
                 cls._start_scheduled_process_model_run(identifier, due_at)
                 db.session.commit()
             except Exception:
-                # A model that cannot start, for example because its files no longer parse, misses this run time
-                # and does not hold up the other schedules.
+                # This run time is missed; the other schedules go on.
                 current_app.logger.exception(f"Failed to start the scheduled run of '{identifier}'")
                 db.session.rollback()
 
@@ -120,12 +118,9 @@ class BackgroundProcessingService:
     ) -> bool:
         """Move the schedule past this run time, unless another scheduler already did; True if this one did.
 
-        Every app process may run a scheduler, so only the one whose update changes the row starts the run. Claiming
-        before starting means a run time is never started twice; if the start then fails, that run time is missed.
-
-        The claim also requires the timer expression read with the run time: next_run_at was computed from it, and a
-        sync that changed the timer since may have stored the same run time on a different grid. Such a claim fails,
-        and the next poll reads the new schedule and claims its run time then, so no run time of it is lost.
+        Every app process may run a scheduler, so this conditional update decides which one starts the run. It also
+        requires the timer expression that next_run_at was computed from: if a sync changed the timer, the claim fails
+        and the next poll claims the run time on the new timer.
         """
         claimed = ProcessModelScheduleModel.query.filter_by(
             id=schedule_id, next_run_at_in_seconds=due_at, bpmn_timer_expression=expression
@@ -141,8 +136,7 @@ class BackgroundProcessingService:
         run_at = datetime.fromtimestamp(due_at or 0, timezone.utc).isoformat()
         unfinished = ProcessInstanceModel.query.filter(
             ProcessInstanceModel.process_model_identifier == identifier,
-            # Queued, running, or waiting for a person or a timer. A run that errored, was terminated or is
-            # suspended does not hold up the schedule.
+            # Errored, terminated and suspended runs do not hold up the schedule.
             ProcessInstanceModel.status.in_(ProcessInstanceModel.active_statuses()),  # type: ignore
         ).first()
         if unfinished is not None:
@@ -158,7 +152,6 @@ class BackgroundProcessingService:
                 f"Skipping the scheduled run of '{identifier}' at {run_at}: the process model does not exist."
             )
             return
-        # Scheduled runs have the system user's permissions, which the permissions yaml grants.
         user = UserService.find_or_create_system_user()
         process_instance, _ = ProcessInstanceService.create_process_instance(process_model, user, start_configuration=(0, 0, 0))
         current_app.logger.info(f"Started process instance {process_instance.id} of '{identifier}' for its run at {run_at}.")

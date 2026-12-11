@@ -893,11 +893,9 @@ class ProcessInstanceRuntime:
         if definition_id is not None or self.process_instance_model.persistence_level == "none":
             return bpmn_process_definition
 
-        # An instance runs the model files as they are when it starts. It is usually created with their definitions
-        # saved, but some instances are created ahead of their run (a scheduled run, or a message start that reserves
-        # its instance). If the files changed in between, nothing has saved the new definitions, so save them now and
-        # reload them from the database: task rows need the definition ids. Flush first: the save can expire the
-        # session.
+        # An instance created without its definitions saved (a reserved message start, or one queued by the old cycle
+        # design) runs the files as they are now. Save their definitions and reload them, since task rows need their
+        # ids. Flush first: the save can expire the session.
         db.session.flush()
         BpmnProcessService.save_to_database(
             self.bpmn_definition_to_task_definitions_mappings,
@@ -905,8 +903,7 @@ class ProcessInstanceRuntime:
             commit=False,
         )
         self.bpmn_definition_to_task_definitions_mappings.clear()
-        # Serialize again: add_bpmn_process_definitions changes the dict it is given, e.g. it truncates long task
-        # names after hashing them, so the same dict would hash differently the second time.
+        # Serialize again: add_bpmn_process_definitions changes the dict it is given (it truncates long task names).
         return BpmnProcessService.add_bpmn_process_definitions(
             self.serialize(),
             bpmn_definition_to_task_definitions_mappings=self.bpmn_definition_to_task_definitions_mappings,

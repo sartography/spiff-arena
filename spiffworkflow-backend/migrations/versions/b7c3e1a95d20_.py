@@ -4,16 +4,8 @@ Revision ID: b7c3e1a95d20
 Revises: f08d8d852581
 Create Date: 2026-12-10 12:00:00
 
-Adds process_model_schedule: one row per process model whose primary process has a cycle timer start event, kept
-in step with the model files when the process model caches refresh. A background job starts each run. Before this,
-each completed run created the next one, starting from a manual start, using process_model_cycle.
-
-The table starts empty; the cache refresh at boot fills it from the model files. process_model_cycle is left as it
-is, so a backend still on the previous version (during a rolling deploy, or after a rollback) keeps working. A later
-release drops it.
-
-Scheduled runs are started as the system user (spiff_system_user), not as whoever last started the model, so
-permissions they need, such as running privileged scripts, must be granted to that user in the permissions yaml.
+The table starts empty; the cache refresh at boot fills it. process_model_cycle is kept so that a backend on the
+previous version (rolling deploy, rollback) keeps working; a later release drops it.
 """
 
 from alembic import op
@@ -34,7 +26,6 @@ def upgrade():
         sa.Column("process_model_identifier", sa.String(length=255), nullable=False),
         sa.Column("bpmn_timer_expression", sa.Text(), nullable=True),
         sa.Column("max_runs", sa.Integer(), nullable=True),
-        # The time columns are 64-bit, so they work after January 2038.
         sa.Column("timer_start_at_in_seconds", sa.BigInteger(), nullable=True),
         sa.Column("interval_in_seconds", sa.Integer(), nullable=True),
         sa.Column("next_run_at_in_seconds", sa.BigInteger(), nullable=True),

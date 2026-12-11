@@ -36,7 +36,6 @@ def process_model_schedule_list() -> flask.wrappers.Response:
                 "next_run_at_in_seconds": schedule.next_run_at_in_seconds,
                 "last_process_instance": (
                     {
-                        # The guid when SPIFFWORKFLOW_BACKEND_HIDE_NUMERIC_PROCESS_INSTANCE_IDS is on, as elsewhere.
                         "id": last_run.external_id,
                         "status": last_run.status,
                         "start_in_seconds": last_run.start_in_seconds,

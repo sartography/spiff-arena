@@ -352,12 +352,8 @@ By following these steps and utilizing the features of SpiffWorkflow, you can ef
 
 **Q:** How does the Timer Start Event work in SpiffWorkflow, and is there an internal scheduler to execute workflows at the specified timer value?
 
-**A:** Yes. When a process model's primary process starts with a recurring (cycle) timer, the backend's background
-scheduler runs the process model at the times the timer gives, without anyone starting it. The schedule follows the model
-files, and the **Schedules** tab on the **Configuration** page lists the scheduled process models with their next run.
-See "Running a process model on a schedule" in [Timer Events](bpmn/timer_events.md).
-`SPIFFWORKFLOW_BACKEND_BACKGROUND_SCHEDULER_PROCESS_MODEL_SCHEDULE_POLLING_INTERVAL_IN_SECONDS` (default 30) sets how often the
-scheduler checks for runs that are due.
+**A:** Yes. When a process model's primary process starts with a cycle timer, the backend runs it at the times the timer
+gives, without anyone starting it. See "Running a process model on a schedule" in [Timer Events](bpmn/timer_events.md).
 
 ### **37: Authentication Tokens in SpiffWorkflow**
 

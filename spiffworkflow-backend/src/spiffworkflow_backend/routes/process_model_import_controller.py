@@ -37,10 +37,9 @@ def process_model_import(modified_process_group_id: str, body: dict) -> tuple[di
     )
     GitService.commit_on_save(commit_message)
 
-    # As for a copy: the new model's caches, including its schedule if its primary process has a cycle timer.
+    # Includes the model's schedule, if it has a cycle timer.
     refresh_failures = DataSetupService.refresh_single_process_model_cache(process_model.id)
     if refresh_failures:
-        # The model is imported and committed, but nothing would schedule it until its next save or a full refresh.
         details = "; ".join(f"{location}: {error}" for location, error in refresh_failures)
         raise ApiError(
             error_code="process_model_cache_refresh_failed",

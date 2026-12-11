@@ -170,7 +170,7 @@ def process_model_update(
         primary_file_contents = SpecFileService.get_data(process_model, process_model.primary_file_name)
         SpecFileService.update_file(process_model, process_model.primary_file_name, primary_file_contents)
 
-    # Which process is primary decides the model's schedule, if its start event is a cycle timer.
+    # The primary process decides the model's schedule.
     refresh_failures: list = []
     if "primary_file_name" in body_filtered or "primary_process_id" in body_filtered:
         refresh_failures = DataSetupService.refresh_single_process_model_cache(process_model.id)
@@ -188,7 +188,6 @@ def process_model_update(
             )
 
     if refresh_failures:
-        # The model is saved, but its caches, including its schedule, may still follow the old primary process.
         details = "; ".join(f"{location}: {error}" for location, error in refresh_failures)
         raise ApiError(
             error_code="process_model_cache_refresh_failed",

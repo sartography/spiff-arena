@@ -1,14 +1,9 @@
 """Schedules for process models whose primary process starts with a cycle timer, such as "R/2026-11-09T00:00:00Z/P1D".
 
-The process model caches keep one ProcessModelScheduleModel row per such model in step with its files
-(sync_process_model_schedules). A background job starts one process instance at each run time
-(BackgroundProcessingService.do_start_scheduled_process_model_runs). Runs fall on the expression's own times:
-start, start + interval, start + 2 * interval, and so on. A run time that passes while the backend is down, or
-while an earlier run of the model is still in progress (ProcessInstanceModel.active_statuses), is skipped.
-
-Scheduled runs are started as the system user (spiff_system_user). Grant that user, in the permissions yaml, what
-scheduled models need, such as /can-run-privileged-script/<script>. Starting a model by hand runs it once, as the
-person who started it, and does not change its schedule.
+The process model caches keep the schedules in step with the files (sync_process_model_schedules), and
+BackgroundProcessingService.do_start_scheduled_process_model_runs starts a process instance, as spiff_system_user,
+at each run time. Run times that pass while the backend is down or an earlier run is unfinished are skipped.
+User-facing rules: docs/reference/bpmn/timer_events.md.
 """
 
 import math
@@ -42,10 +37,8 @@ class ProcessModelScheduleService:
     ) -> tuple[dict[str, str | None], list[tuple[str, str]]]:
         """Map each process model whose primary process has a cycle timer to the timer's expression.
 
-        Also returns (process model, error) for models whose primary process is defined in more than one file, which
-        cannot run (their files do not parse together), or has more than one cycle timer start event, which cannot be
-        one schedule. Such a model maps to None: no schedule.
-        Models without a cycle timer are left out; a full refresh removes their schedules.
+        A model whose primary process is defined in more than one file, or has more than one cycle timer, maps to None
+        (no schedule) and is returned as a (process model, error) failure. Models without a cycle timer are left out.
         """
         expressions: dict[str, str | None] = {}
         primary_files: dict[str, list[str]] = {}
@@ -90,15 +83,10 @@ class ProcessModelScheduleService:
     ) -> list[tuple[str, str]]:
         """Create, update or remove schedules so they match the given models' cycle timer expressions.
 
-        For a full refresh, pass the process models it read: the schedules of models that are not in expressions are
-        removed too, except that of a model the refresh did not read but which exists now, since it was added while
-        the refresh ran and a save has already scheduled it.
-        Models named in unparsed (a model id, or a path in it), whose files did not parse, keep their schedules as
-        they are.
-        A full refresh also passes files_changed_since, the time it started reading the files. A model whose files
-        changed since then was saved while it ran, and the save synced the model's schedule from the newer files, so
-        the refresh leaves that schedule alone rather than write back what it read before the save.
-        Returns (process model, error) for expressions that could not be scheduled; their schedules are removed.
+        A full refresh passes the models it read (full_refresh_read), and other schedules are removed too, and the time
+        it started reading (files_changed_since). It leaves alone models added or saved since then: those saves have
+        already synced them from newer files. Models in unparsed (an id, or a path in one) keep their schedules.
+        Returns (process model, error) for expressions that cannot be scheduled; their schedules are removed.
         """
         unparsed = list(unparsed)
         try:
@@ -121,7 +109,7 @@ class ProcessModelScheduleService:
             return any(item == process_model_identifier or item.startswith(f"{process_model_identifier}/") for item in unparsed)
 
         def saved_during_refresh(process_model_identifier: str) -> bool:
-            # Checked only before a change, so a refresh reads the files' times only of models it would change.
+            # Called only before a change, so the files of unchanged models are not read.
             return files_changed_since is not None and cls._files_changed_since(process_model_identifier, files_changed_since)
 
         failures: list[tuple[str, str]] = []
@@ -173,15 +161,14 @@ class ProcessModelScheduleService:
     def _files_changed_since(cls, process_model_identifier: str, since: float) -> bool:
         """Whether a file of the process model was written, added or removed at or after the given time.
 
-        A save writes the model's files (a bpmn file, or process_model.json for its primary file) before it syncs the
-        model's schedule. Adding or removing a file changes the directory's time.
+        A save writes the files before it syncs the schedule.
         """
         path = FileSystemService.full_path_from_id(process_model_identifier)
         try:
             with os.scandir(path) as entries:
                 times = [os.stat(path).st_mtime] + [entry.stat().st_mtime for entry in entries if entry.is_file()]
         except FileNotFoundError:
-            # Deleted, or moved away: the delete or move has already removed or renamed its schedule.
+            # Deleted or moved: that route has already removed or renamed the schedule.
             return False
         return max(times) >= since
 
@@ -201,12 +188,7 @@ class ProcessModelScheduleService:
 
     @classmethod
     def _utc_offset_for_z(cls, expression: str) -> str:
-        """Write a time's Z suffix as +00:00 (2026-11-09T00:00:00Z -> 2026-11-09T00:00:00+00:00).
-
-        The parser reads times with datetime.fromisoformat, which reads a Z only from Python 3.11 on. A Z follows the
-        last digit of a time and ends its part of the expression (parts are split by / or --); a duration such as
-        PT1H has no digit before its end.
-        """
+        """Write a time's Z suffix as +00:00: datetime.fromisoformat reads Z only from Python 3.11 on."""
         return re.sub(r"(\d)[Zz](?=/|--|$)", r"\1+00:00", expression)
 
     @classmethod
@@ -230,8 +212,7 @@ class ProcessModelScheduleService:
     def next_run_after(cls, schedule: ProcessModelScheduleModel, after: int) -> int | None:
         """The first run time of the schedule strictly after the given time, or None if the cycle has no runs left.
 
-        The scheduler moves a schedule on with this, not next_run_at: when a poll lands exactly on a run time,
-        next_run_at would return that same run time, which would leave the schedule due and start that run twice.
+        The scheduler uses this: next_run_at, at exactly a run time, returns that run time, which would start it twice.
         """
         return cls.next_run_at(schedule, after + 1)
 
@@ -253,8 +234,7 @@ class ProcessModelScheduleService:
     @classmethod
     def move_schedules(cls, original_identifier: str, new_identifier: str) -> None:
         """Keep the schedules, and their next run times, of a process model or group that moved."""
-        # Nothing was at the destination before the move, so any schedule there is stale (its model is gone and no
-        # full refresh has run since). Remove it so the renamed rows do not collide with it.
+        # A schedule already at the destination is stale (its model is gone), so remove it before renaming.
         moving = cls._schedules_under(original_identifier)
         moving_ids = {schedule.id for schedule in moving}
         for stale in cls._schedules_under(new_identifier):

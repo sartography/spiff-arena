@@ -35,7 +35,7 @@ class DataSetupService:
         from the database.
         """
         started_at = time.monotonic()
-        # Before any file is read: a model whose files change after this was saved while the refresh ran.
+        # Files changed after this were saved during the refresh, which then leaves their schedules alone.
         files_read_from = time.time()
         process_models_read: list[str] = []
         process_model_count = 0
@@ -386,9 +386,8 @@ class DataSetupService:
     ) -> None:
         """Bring the schedules in step with the references: all models (a full refresh), or one (process_model_id).
 
-        A model that cannot be scheduled is logged, not reported as a cache failure: its files were read fine, and a
-        save or a git pull must not fail because of its timer. A database error is a failure: for one model (a save)
-        it is raised, so the save reports it; a full refresh (boot, git pull) logs it and goes on.
+        A timer that cannot be scheduled is logged, so a save or git pull does not fail on it. A database error is
+        raised for one model, so the save reports it; a full refresh logs it and goes on.
         """
         try:
             expressions, schedule_failures = ProcessModelScheduleService.cycle_expressions_by_process_model(references)
