@@ -138,6 +138,10 @@ Ensure the status has changed from _user_input_required_ to _suspended_
 
 Only a previously completed section highlighted in grey can be chosen.
 
+Choose a Call Activity or subprocess itself to restart it from its beginning.
+To repeat only part of it, select the task inside it where execution should resume;
+for a Call Activity, open the called process to find that task.
+
 > **Step 5: Select 'View process instance at the time when this task was active.
 > '**
 

@@ -430,6 +430,8 @@ class TaskService:
         recurse_parents: bool = True,
     ) -> None:
         new_properties_json = copy.copy(bpmn_process.properties_json)
+        # Rewinding to a call activity or subprocess task reuses its subprocess row with a new task tree.
+        new_properties_json["root"] = str(spiff_workflow.task_tree.id)
         new_properties_json["last_task"] = str(spiff_workflow.last_task.id) if spiff_workflow.last_task else None
         new_properties_json["success"] = spiff_workflow.success
         # Correlations belong to each workflow scope, including call activity subprocesses.
