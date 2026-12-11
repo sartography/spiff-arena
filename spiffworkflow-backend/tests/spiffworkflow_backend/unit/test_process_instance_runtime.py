@@ -1021,6 +1021,40 @@ class TestProcessInstanceRuntime(BaseTest):
         ProcessInstanceService.complete_form_task(runtime, spiff_manual_task, {}, initiator_user, human_task_one)
         assert process_instance.status == "complete"
 
+    def test_rewind_to_completed_call_activity_restarts_subprocess(self, app: Flask, with_db_and_bpmn_file_cleanup: None) -> None:
+        process_model = load_test_spec(
+            process_model_id="test_group/manual_task_with_subprocesses",
+            process_model_source_directory="manual_task_with_subprocesses",
+        )
+        instance = self.create_process_instance_from_process_model(process_model=process_model)
+        runtime = ProcessInstanceRuntime(instance)
+        runtime.do_engine_steps(save=True)
+        self.complete_next_manual_task(runtime)
+        self.complete_next_manual_task(runtime)
+        runtime.suspend()
+        caller = (
+            TaskModel.query.filter_by(process_instance_id=instance.id, state="COMPLETED")
+            .join(TaskDefinitionModel)
+            .filter_by(bpmn_identifier="top_level_call_activity")
+            .one()
+        )
+        old_root = BpmnProcessModel.query.filter_by(guid=caller.guid).one().properties_json["root"]
+
+        ProcessInstanceRuntime.reset_process(instance, caller.guid)
+        db.session.expire_all()
+        runtime = ProcessInstanceRuntime(instance)
+        new_root = runtime.bpmn_process_instance.subprocesses[UUID(caller.guid)].task_tree.id
+        assert str(new_root) != old_root
+        assert instance.status == ProcessInstanceStatus.suspended.value
+
+        runtime.resume()
+        runtime.do_engine_steps(save=True, execution_strategy_name="greedy")
+        db.session.expire_all()
+        runtime = ProcessInstanceRuntime(instance, include_completed_subprocesses=True)
+        subprocess = runtime.bpmn_process_instance.subprocesses[UUID(caller.guid)]
+        assert subprocess.task_tree.id == new_root
+        assert runtime.get_ready_user_tasks()[0].task_spec.name == "top_level_manual_task_two"
+
     def test_properly_resets_process_on_tasks_with_boundary_events(
         self,
         app: Flask,
