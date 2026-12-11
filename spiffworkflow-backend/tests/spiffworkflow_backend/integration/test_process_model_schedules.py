@@ -627,8 +627,8 @@ class TestProcessModelSchedules(BaseTest):
         with pytest.raises(ProcessModelScheduleError, match="duration is longer than"):
             ProcessModelScheduleService.parse_cycle('"R/2020-01-01T00:00:00Z/P24856D"')
 
-    def test_a_utc_time_with_z_is_read_on_every_python_version(self, app: Flask) -> None:
-        # datetime.fromisoformat reads a Z only from Python 3.11 on.
+    def test_a_utc_time_with_lowercase_z_is_read_on_python_3_11(self, app: Flask) -> None:
+        # datetime.fromisoformat reads a lowercase z only from Python 3.12 on.
         for expression, expected in (
             ("R3/2020-01-01T00:00:00Z/PT1H", "R3/2020-01-01T00:00:00+00:00/PT1H"),
             ("R/PT1H/2020-01-01T00:00z", "R/PT1H/2020-01-01T00:00+00:00"),
