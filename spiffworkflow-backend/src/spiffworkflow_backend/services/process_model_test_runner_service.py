@@ -11,6 +11,7 @@ from abc import abstractmethod
 from dataclasses import dataclass
 from datetime import datetime
 from datetime import timedelta
+from pathlib import Path
 from typing import Any
 
 import dateparser
@@ -34,6 +35,7 @@ from spiffworkflow_backend.services.custom_parser import MyCustomParser
 from spiffworkflow_backend.services.jinja_service import JinjaHelpers
 from spiffworkflow_backend.services.process_instance_script_engine import CustomScriptEngineEnvironment
 from spiffworkflow_backend.services.process_model_service import ProcessModelService
+from spiffworkflow_backend.services.workflow_spec_service import WorkflowSpecService
 
 DEFAULT_NSMAP = {
     "bpmn": "http://www.omg.org/spec/BPMN/20100524/MODEL",
@@ -214,6 +216,8 @@ class ProcessModelTestRunnerDelegate:
     All delegates MUST inherit from this class.
     """
 
+    process_model_identifier: str = ""
+
     def __init__(
         self,
         process_model_directory_path: str,
@@ -245,9 +249,11 @@ class ProcessModelTestRunnerMostlyPureSpiffDelegate(ProcessModelTestRunnerDelega
 
     def instantiate_executer(self, bpmn_file: str) -> BpmnWorkflow:
         parser = MyCustomParser()
+        parser.load_dmn_approvals(self.process_model_identifier)
+        model_directory = Path(bpmn_file).parent
 
         # ensure we get the executable process for the primary bpmn file
-        self._add_bpmn_file_to_parser(parser, bpmn_file)
+        self._add_bpmn_file_to_parser(parser, bpmn_file, model_directory)
         sub_parsers = list(parser.process_parsers.values())
         executable_process = None
         for sub_parser in sub_parsers:
@@ -262,10 +268,9 @@ class ProcessModelTestRunnerMostlyPureSpiffDelegate(ProcessModelTestRunnerDelega
         all_related = list(set(all_related))
 
         for related_file in all_related:
-            self._add_bpmn_file_to_parser(parser, related_file)
+            self._add_bpmn_file_to_parser(parser, related_file, model_directory)
 
-        bpmn_process_spec = parser.get_spec(executable_process)
-        subprocesses = parser.get_subprocess_specs(bpmn_process_spec.name)
+        bpmn_process_spec, subprocesses = WorkflowSpecService.compile_specs(parser, executable_process)
         bpmn_process_instance = BpmnWorkflow(
             bpmn_process_spec,
             subprocess_specs=subprocesses,
@@ -304,11 +309,10 @@ class ProcessModelTestRunnerMostlyPureSpiffDelegate(ProcessModelTestRunnerDelega
         else:
             return None
 
-    def _add_bpmn_file_to_parser(self, parser: MyCustomParser, bpmn_file: str) -> None:
+    def _add_bpmn_file_to_parser(self, parser: MyCustomParser, bpmn_file: str, model_directory: Path) -> None:
         related_file_etree = self._get_etree_from_bpmn_file(bpmn_file)
         parser.add_bpmn_xml(related_file_etree, filename=os.path.basename(bpmn_file))
-        dmn_file_glob = os.path.join(os.path.dirname(bpmn_file), "*.dmn")
-        parser.add_dmn_files_by_glob(dmn_file_glob)
+        parser.add_sibling_dmn_files(bpmn_file, model_directory)
 
     def _get_etree_from_bpmn_file(self, bpmn_file: str) -> etree._Element:
         with open(bpmn_file, "rb") as f_handle:
@@ -386,6 +390,7 @@ class ProcessModelTestRunner:
             )
 
         self.process_model_test_runner_delegate = process_model_test_runner_delegate_class(process_model_directory_path)
+        self.process_model_test_runner_delegate.process_model_identifier = process_model_identifier
 
         self.test_mappings = self._discover_process_model_test_cases()
         self.test_case_results: list[TestCaseResult] = []

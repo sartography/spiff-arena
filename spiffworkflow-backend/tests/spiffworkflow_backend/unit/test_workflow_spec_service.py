@@ -13,6 +13,7 @@ from spiffworkflow_backend.exceptions.api_error import ApiError
 from spiffworkflow_backend.models.file import File
 from spiffworkflow_backend.models.process_model import ProcessModelInfo
 from spiffworkflow_backend.services.model_sources import ModelSource
+from spiffworkflow_backend.services.process_model_test_runner_service import ProcessModelTestRunner
 from spiffworkflow_backend.services.spec_file_service import SpecFileService
 from spiffworkflow_backend.services.workflow_spec_service import WorkflowSpecService
 
@@ -81,28 +82,31 @@ def test_missing_called_process_never_uses_repository_for_supplied_files() -> No
         repository_lookup.assert_not_called()
 
 
+POLICY_XML = (
+    '<?xml version="1.0" encoding="UTF-8"?>\n'
+    '<definitions xmlns="https://www.omg.org/spec/DMN/20191111/MODEL/" id="model" name="Policy" namespace="urn:policy">'
+    '<!-- reviewed --> <decision id="score" name="Score"><decisionTable id="table">'
+    '<input id="input"><inputExpression typeRef="number"><text>rating</text></inputExpression></input>'
+    '<output id="output" name="score" typeRef="number"/><rule id="rule"><inputEntry id="any"><text>-</text></inputEntry>'
+    '<outputEntry id="points"><text>2</text></outputEntry></rule></decisionTable></decision></definitions>\n'
+)
+RULE_TASK = (
+    '<businessRuleTask id="{}"><extensionElements><spiff:calledDecisionId>score</spiff:calledDecisionId>'
+    "</extensionElements></businessRuleTask>"
+)
+POLICY_BPMN = (
+    '<definitions xmlns="http://www.omg.org/spec/BPMN/20100524/MODEL" xmlns:spiff="http://spiffworkflow.org/bpmn/schema/1.0/core"'
+    ' targetNamespace="test"><process id="main" isExecutable="true"><startEvent id="start"/>'
+    + RULE_TASK.format("reviewed")
+    + RULE_TASK.format("existing")
+    + '<endEvent id="end"/><sequenceFlow id="a" sourceRef="start" targetRef="reviewed"/>'
+    '<sequenceFlow id="b" sourceRef="reviewed" targetRef="existing"/>'
+    '<sequenceFlow id="c" sourceRef="existing" targetRef="end"/></process></definitions>'
+).encode()
+
+
 def test_standards_approval_is_scoped_to_model_task_and_revision(tmp_path: Path) -> None:
-    xml = (
-        '<?xml version="1.0" encoding="UTF-8"?>\n'
-        '<definitions xmlns="https://www.omg.org/spec/DMN/20191111/MODEL/" id="model" name="Policy" namespace="urn:policy">'
-        '<!-- reviewed --> <decision id="score" name="Score"><decisionTable id="table">'
-        '<input id="input"><inputExpression typeRef="number"><text>rating</text></inputExpression></input>'
-        '<output id="output" name="score" typeRef="number"/><rule id="rule"><inputEntry id="any"><text>-</text></inputEntry>'
-        '<outputEntry id="points"><text>2</text></outputEntry></rule></decisionTable></decision></definitions>\n'
-    )
-    task = (
-        '<businessRuleTask id="{}"><extensionElements><spiff:calledDecisionId>score</spiff:calledDecisionId>'
-        "</extensionElements></businessRuleTask>"
-    )
-    bpmn = (
-        '<definitions xmlns="http://www.omg.org/spec/BPMN/20100524/MODEL" xmlns:spiff="http://spiffworkflow.org/bpmn/schema/1.0/core"'
-        ' targetNamespace="test"><process id="main" isExecutable="true"><startEvent id="start"/>'
-        + task.format("reviewed")
-        + task.format("existing")
-        + '<endEvent id="end"/><sequenceFlow id="a" sourceRef="start" targetRef="reviewed"/>'
-        '<sequenceFlow id="b" sourceRef="reviewed" targetRef="existing"/>'
-        '<sequenceFlow id="c" sourceRef="existing" targetRef="end"/></process></definitions>'
-    ).encode()
+    xml = POLICY_XML
     approval = {
         "process": "main",
         "task": "reviewed",
@@ -117,7 +121,7 @@ def test_standards_approval_is_scoped_to_model_task_and_revision(tmp_path: Path)
     app.config["SPIFFWORKFLOW_BACKEND_DMN_APPROVALS_PATH"] = str(path)
 
     def compile_model(model_id: str, dmn: str) -> dict:
-        inputs = [("policy.bpmn", "bpmn", bpmn), ("policy.dmn", "dmn", dmn.encode())]
+        inputs = [("policy.bpmn", "bpmn", POLICY_BPMN), ("policy.dmn", "dmn", dmn.encode())]
         spec, _ = WorkflowSpecService.get_spec_from_files(inputs, model_id, "main")
         return spec.task_specs  # type: ignore[no-any-return]
 
@@ -131,3 +135,102 @@ def test_standards_approval_is_scoped_to_model_task_and_revision(tmp_path: Path)
         assert not isinstance(compile_model("another-model", xml)["reviewed"].dmnEngine, StandardsDecision)
         with pytest.raises((ValueError, ApiError), match="approved revision"):
             compile_model("finance", xml.replace(">2<", ">3<"))
+
+        approval["task"] = "removed"
+        path.write_text(json.dumps({"finance": [approval]}))
+        with pytest.raises(ApiError, match="Missing approved Business Rule Task main/removed") as missing:
+            compile_model("finance", xml)
+        assert missing.value.status_code == 400
+
+
+def test_model_tester_executes_approved_task_and_checks_its_revision(
+    app: Flask, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    model = tmp_path / "finance"
+    model.mkdir()
+    path = tmp_path / "approvals.json"
+    xml = POLICY_XML.replace(">rating<", ">4<")
+    bpmn = POLICY_BPMN.replace(b">score<", b">policy.dmn#score<")
+    (model / "policy.bpmn").write_bytes(bpmn)
+    (model / "policy.dmn").write_text(xml)
+    (model / "test_policy.json").write_text(json.dumps({"score": {"expected_output_json": {"reviewed_score": 2, "score": 2}}}))
+    approval = {
+        "process": "main",
+        "task": "reviewed",
+        "decision": "policy.dmn#score",
+        "xml": xml,
+        "sha256": sha256(xml.encode()).hexdigest(),
+        "output_path": ["reviewed_score"],
+    }
+    path.write_text(json.dumps({"finance": [approval]}))
+    monkeypatch.setitem(app.config, "SPIFFWORKFLOW_BACKEND_DMN_APPROVALS_PATH", str(path))
+    runner = ProcessModelTestRunner("finance", str(tmp_path), process_model_directory_for_test_discovery=str(model))
+    runner.run()
+    assert len(runner.passing_tests()) == 1, runner.failing_tests_formatted()
+    (model / "policy.dmn").write_text(xml.replace(">2<", ">3<"))
+    runner.run()
+    assert len(runner.failing_tests()) == 1 and "approved revision" in runner.failing_tests_formatted()
+
+
+def test_approved_task_in_ad_hoc_subprocess(tmp_path: Path) -> None:
+    reviewed = RULE_TASK.format("reviewed").encode()
+    bpmn = POLICY_BPMN.replace(reviewed, b'<adHocSubProcess id="adhoc">' + reviewed + b"</adHocSubProcess>")
+    bpmn = bpmn.replace(b'targetRef="reviewed"', b'targetRef="adhoc"').replace(b'sourceRef="reviewed"', b'sourceRef="adhoc"')
+    path = tmp_path / "approvals.json"
+    approval = {
+        "process": "adhoc",
+        "task": "reviewed",
+        "decision": "score",
+        "xml": POLICY_XML,
+        "sha256": sha256(POLICY_XML.encode()).hexdigest(),
+        "output_path": ["reviewed_score"],
+    }
+    path.write_text(json.dumps({"finance": [approval]}))
+    app = Flask(__name__)
+    app.config["SPIFFWORKFLOW_BACKEND_DMN_APPROVALS_PATH"] = str(path)
+    with app.app_context():
+        spec, children = WorkflowSpecService.get_spec_from_files(
+            [("policy.bpmn", "bpmn", bpmn), ("policy.dmn", "dmn", POLICY_XML.encode())], "finance", "main"
+        )
+    assert isinstance(children["adhoc"].task_specs["reviewed"].dmnEngine, StandardsDecision)
+    assert not isinstance(spec.task_specs["existing"].dmnEngine, StandardsDecision)
+
+
+def test_called_process_loads_its_approved_local_import(tmp_path: Path) -> None:
+    parent = SIMPLE_BPMN.replace(b'<endEvent id="end"/>', b'<callActivity id="end" calledElement="rules"/>')
+    child = tmp_path / "calculate.bpmn"
+    child.write_bytes(
+        POLICY_BPMN.replace(b'id="main"', b'id="rules"').replace(RULE_TASK.format("existing").encode(), b'<task id="existing"/>')
+    )
+    namespace = "https://www.omg.org/spec/DMN/20191111/MODEL/"
+    imported = POLICY_XML.replace("urn:policy", "urn:rates").replace('id="score"', 'id="rate"')
+    rates_file = tmp_path / "rates.dmn"
+    rates_file.write_text(imported)
+    xml = POLICY_XML.replace("<decision ", f'<import name="Rates" namespace="urn:rates" importType="{namespace}"/><decision ', 1)
+    root_file = tmp_path / "policy.dmn"
+    root_file.write_text(xml)
+    catalog = {
+        ns: {"file": str(file), "version": "v1", "approvedSha256": sha256(file.read_bytes()).hexdigest()}
+        for ns, file in [("urn:policy", root_file), ("urn:rates", rates_file)]
+    }
+    approval = {
+        "process": "rules",
+        "task": "reviewed",
+        "decision": "score",
+        "xml": xml,
+        "sha256": sha256(xml.encode()).hexdigest(),
+        "output_path": ["reviewed_score"],
+        "catalog": catalog,
+    }
+    path = tmp_path / "approvals.json"
+    path.write_text(json.dumps({"finance": [approval]}))
+    app = Flask(__name__)
+    app.config["SPIFFWORKFLOW_BACKEND_DMN_APPROVALS_PATH"] = str(path)
+    with (
+        app.app_context(),
+        patch.object(WorkflowSpecService, "bpmn_file_full_path_from_bpmn_process_identifier", return_value=str(child)),
+    ):
+        _, children = WorkflowSpecService.get_spec_from_files(
+            [("parent.bpmn", "bpmn", parent)], "finance", "main", resolve_repository_dependencies=True
+        )
+    assert "urn:rates" in children["rules"].task_specs["reviewed"].dmnEngine.model_graph.records

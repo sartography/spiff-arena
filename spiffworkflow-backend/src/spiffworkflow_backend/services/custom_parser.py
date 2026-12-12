@@ -6,12 +6,24 @@ from flask import current_app
 from lxml import etree  # type: ignore
 from spiff_arena_common.dmn import DmnApprovals
 from SpiffWorkflow.bpmn.parser.BpmnParser import full_tag  # type: ignore
+from SpiffWorkflow.bpmn.parser.ProcessParser import AdHocParser  # type: ignore
 from SpiffWorkflow.spiff.parser.process import SpiffBpmnParser  # type: ignore
 from SpiffWorkflow.spiff.parser.task_spec import ServiceTaskParser  # type: ignore
 
 from spiffworkflow_backend.data_stores import register_data_store_classes
 from spiffworkflow_backend.services.custom_service_task import CustomServiceTask
 from spiffworkflow_backend.specs.start_event import StartEvent
+
+
+class ReviewedAdHocParser(AdHocParser):  # type: ignore
+    def add_tasks(self) -> None:
+        super().add_tasks()
+        approvals = self.parser.dmn_approvals
+        if approvals is not None:
+            # The engine's ad hoc entry scan omits tasks registered by parser overrides.
+            for node in self.xpath("./bpmn:businessRuleTask[not(bpmn:incoming)]"):
+                if (self.bpmn_id, node.get("id")) in approvals.bindings:
+                    self.parse_node(node)
 
 
 class MyCustomParser(SpiffBpmnParser):  # type: ignore
@@ -21,6 +33,7 @@ class MyCustomParser(SpiffBpmnParser):  # type: ignore
     OVERRIDE_PARSER_CLASSES.update({full_tag("serviceTask"): (ServiceTaskParser, CustomServiceTask)})
 
     StartEvent.register_parser_class(OVERRIDE_PARSER_CLASSES)
+    AD_HOC_PARSER_CLASS = ReviewedAdHocParser
 
     DATA_STORE_CLASSES: dict[str, Any] = {}
 
@@ -44,9 +57,23 @@ class MyCustomParser(SpiffBpmnParser):  # type: ignore
             if records:
                 self.dmn_approvals = DmnApprovals(records)  # type: ignore[no-untyped-call]
 
+    def add_sibling_dmn_files(self, bpmn_file: str, model_directory: Path | None = None) -> None:
+        directory = Path(bpmn_file).parent
+        if self.dmn_approvals is None:
+            self.add_dmn_files_by_glob(str(directory / "*.dmn"))
+            return
+        for path in directory.glob("*.dmn"):
+            # Arena names files within the source model by basename and repository dependencies by full path.
+            filename = path.name if directory == model_directory else str(path)
+            self.add_dmn_str(path.read_bytes(), filename=filename, import_namespaces=self.dmn_approvals.import_namespaces)
+
     def get_engine(self, decision_ref: str, node: etree._Element) -> Any:
         if self.dmn_approvals is not None:
-            scope = next(node.iterancestors(full_tag("process"), full_tag("subProcess"), full_tag("transaction")))
+            scope = next(
+                node.iterancestors(
+                    full_tag("process"), full_tag("subProcess"), full_tag("transaction"), full_tag("adHocSubProcess")
+                )
+            )
             key = (scope.get("id"), node.get("id"))
             binding = self.dmn_approvals.bindings.get(key)
             if binding is not None:
