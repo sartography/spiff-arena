@@ -3,7 +3,7 @@
 services:
   spiffworkflow-frontend:
     container_name: spiffworkflow-frontend
-    image: ghcr.io/sartography/spiffworkflow-frontend:latest
+    image: ghcr.io/sartography/spiffworkflow-frontend:latest@sha256:a5fbde37b974b4496d27e4cb725c3e5dc0a8de4b303a2b9f65bbf970b27aece1
     depends_on:
       spiffworkflow-backend:
         condition: service_started
@@ -16,7 +16,7 @@ services:
   # Ensure that the RUN_AS user is able to write to the named volume where the sqlite DB will be
   # Solution via https://stackoverflow.com/a/73255981
   match-volume-ownership:
-    image: alpine
+    image: alpine@sha256:69447917796609cfd4bc55d0e4989e311549510ca3c5ee4eb768e25dce5f78bc
     restart: "no"
     # Use RUN_AS if set, otherwise default to root (0:0)
     entrypoint: |
@@ -26,7 +26,7 @@ services:
 
   spiffworkflow-backend:
     container_name: spiffworkflow-backend
-    image: ghcr.io/sartography/spiffworkflow-backend:latest
+    image: ghcr.io/sartography/spiffworkflow-backend:latest@sha256:3c85e5cf37ea14a46b798d6073a3dbcd43cb22d8f02eb5752d7e0d1c11c017e6
     # Enable setting the ownership of created files to match the local user:group. For example:
     #     RUN_AS="$(id -u):$(id -g)" docker compose up -d
     user: ${RUN_AS:-0:0}
@@ -68,7 +68,7 @@ services:
 
   spiffworkflow-connector:
     container_name: spiffworkflow-connector
-    image: ghcr.io/sartography/connector-proxy-async-http:main-latest
+    image: ghcr.io/sartography/connector-proxy-async-http:main-latest@sha256:440c1b1265d49446dd4bbfaae41013822a9aae5237c244892174595b2d16c390
     environment:
       CONNECTOR_PROXY_ASYNC_HTTP_PORT: "${SPIFFWORKFLOW_CONNECTOR_PROXY_PORT:-8004}"
     ports:
