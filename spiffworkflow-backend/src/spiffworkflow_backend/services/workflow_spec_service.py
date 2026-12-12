@@ -81,7 +81,7 @@ class WorkflowSpecService:
             # returns a dict of {process_id: bpmn_process_spec}, otherwise known as an IdToBpmnProcessSpecMapping
             subprocesses = parser.get_subprocess_specs(process_id)
             if parser.dmn_approvals is not None:
-                parser.dmn_approvals.check_start([bpmn_process_spec, *subprocesses.values()])
+                parser.dmn_approvals.check_start([bpmn_process_spec, *subprocesses.values()])  # type: ignore[no-untyped-call]
         except ValidationException as ve:
             raise ApiError(
                 error_code="process_instance_validation_error",

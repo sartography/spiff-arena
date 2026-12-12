@@ -3,9 +3,8 @@ from pathlib import Path
 from typing import Any
 
 from flask import current_app
-from flask import has_app_context
 from lxml import etree  # type: ignore
-from spiff_arena_common.dmn import DmnApprovals  # type: ignore
+from spiff_arena_common.dmn import DmnApprovals
 from SpiffWorkflow.bpmn.parser.BpmnParser import full_tag  # type: ignore
 from SpiffWorkflow.spiff.parser.process import SpiffBpmnParser  # type: ignore
 from SpiffWorkflow.spiff.parser.task_spec import ServiceTaskParser  # type: ignore
@@ -30,7 +29,8 @@ class MyCustomParser(SpiffBpmnParser):  # type: ignore
     dmn_approvals: DmnApprovals | None = None
 
     def load_dmn_approvals(self, model_id: str) -> None:
-        if not has_app_context():
+        self.dmn_approvals = None
+        if not current_app:
             return
         path = current_app.config.get("SPIFFWORKFLOW_BACKEND_DMN_APPROVALS_PATH")
         if path:
@@ -42,7 +42,7 @@ class MyCustomParser(SpiffBpmnParser):  # type: ignore
             if not isinstance(records, list):
                 raise ValueError(f"DMN approvals for {model_id} must be a list")
             if records:
-                self.dmn_approvals = DmnApprovals(records)
+                self.dmn_approvals = DmnApprovals(records)  # type: ignore[no-untyped-call]
 
     def get_engine(self, decision_ref: str, node: etree._Element) -> Any:
         if self.dmn_approvals is not None:
