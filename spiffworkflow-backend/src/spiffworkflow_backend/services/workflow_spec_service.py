@@ -53,14 +53,18 @@ class WorkflowSpecService:
         explicitly enable discovery of additional called-process dependencies.
         """
         parser = MyCustomParser()
+        parser.load_dmn_approvals(process_model_identifier)
         for filename, file_type, data in files:
             try:
                 if file_type == FileType.bpmn.value:
                     bpmn: etree.Element = ProcessModelService.get_etree_from_xml_bytes(data)
                     parser.add_bpmn_xml(bpmn, filename=filename)
                 elif file_type == FileType.dmn.value:
-                    dmn: etree.Element = ProcessModelService.get_etree_from_xml_bytes(data)
-                    parser.add_dmn_xml(dmn, filename=filename)
+                    if parser.dmn_approvals is None:
+                        parser.add_dmn_xml(ProcessModelService.get_etree_from_xml_bytes(data), filename=filename)
+                    else:
+                        # The approval and saved definition include the original XML declaration, comments and whitespace.
+                        parser.add_dmn_str(data, filename=filename, import_namespaces=parser.dmn_approvals.import_namespaces)
             except XMLSyntaxError as exception:
                 raise ApiError.from_invalid_xml(filename, exception) from exception
         if process_id is None or process_id == "":
@@ -76,6 +80,8 @@ class WorkflowSpecService:
 
             # returns a dict of {process_id: bpmn_process_spec}, otherwise known as an IdToBpmnProcessSpecMapping
             subprocesses = parser.get_subprocess_specs(process_id)
+            if parser.dmn_approvals is not None:
+                parser.dmn_approvals.check_start([bpmn_process_spec, *subprocesses.values()])
         except ValidationException as ve:
             raise ApiError(
                 error_code="process_instance_validation_error",

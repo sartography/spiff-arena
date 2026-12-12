@@ -1,5 +1,5 @@
 version = 1
-revision = 5
+revision = 3
 requires-python = ">=3.11"
 resolution-markers = [
     "python_full_version >= '3.15' and sys_platform == 'emscripten'",
@@ -70,8 +70,8 @@ resolution-markers = [
     "(python_full_version < '3.15' and sys_platform != 'emscripten') or (python_full_version < '3.12' and sys_platform == 'emscripten')",
 ]
 dependencies = [
-    { name = "idna" },
-    { name = "typing-extensions", marker = "python_full_version < '3.13' or python_full_version >= '3.15'" },
+    { name = "idna", marker = "python_full_version < '3.15'" },
+    { name = "typing-extensions", marker = "python_full_version < '3.13'" },
 ]
 sdist = { url = "https://files.pythonhosted.org/packages/61/cc/a381afa6efea9f496eff839d4a6a1aed3bfafc7b3ab4b0d1b243a12573dd/anyio-4.14.2.tar.gz", hash = "sha256:cfa139f3ed1a23ee8f88a145ddb5ac7605b8bbfd8592baacd7ce3d8bb4313c7f", size = 260176, upload-time = "2026-07-12T20:29:07.082Z" }
 wheels = [
@@ -87,7 +87,7 @@ resolution-markers = [
     "python_full_version >= '3.15' and sys_platform != 'emscripten'",
 ]
 dependencies = [
-    { name = "idna" },
+    { name = "idna", marker = "python_full_version >= '3.15'" },
 ]
 sdist = { url = "https://files.pythonhosted.org/packages/a9/d2/f4d173e22df740bc37b1db102b386ba719b66e95b0f0d751f556b387e6d2/anyio-4.15.1.tar.gz", hash = "sha256:9f28306018cbd6d329e64a36d58256edff76dd996fe423bc957326e578b82a94", size = 276966, upload-time = "2026-09-05T10:42:39.44Z" }
 wheels = [
@@ -1090,8 +1090,8 @@ name = "httpcore2"
 version = "2.13.1"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
-    { name = "h11" },
-    { name = "truststore" },
+    { name = "h11", marker = "python_full_version < '3.12' or sys_platform != 'emscripten'" },
+    { name = "truststore", marker = "python_full_version < '3.12' or sys_platform != 'emscripten'" },
 ]
 sdist = { url = "https://files.pythonhosted.org/packages/cb/f3/1db7aa2bc2524062192bb0e0323969492d1883152a232fe36eea65f4e35c/httpcore2-2.13.1.tar.gz", hash = "sha256:e0aa977abe17e69a3b820a24542a6fa88702676d83880b8d194dcd18408e5103", size = 68071, upload-time = "2026-09-23T07:47:22.372Z" }
 wheels = [
@@ -2448,19 +2448,29 @@ wheels = [
 
 [[package]]
 name = "spiff-arena-common"
-version = "0.1.38"
+version = "0.1.61"
 source = { registry = "https://pypi.org/simple" }
-sdist = { url = "https://files.pythonhosted.org/packages/11/e3/2919bd60af62b3e65c0225490fe80497540dfe667e5a3809df6f3fecb5b3/spiff_arena_common-0.1.38.tar.gz", hash = "sha256:ca693f81373009e1ccb205468eac2e0cfa6c6c27dc1bdd0c14a805e951db924f", size = 21985, upload-time = "2026-06-18T14:10:51.405Z" }
+dependencies = [
+    { name = "jinja2" },
+    { name = "jsonschema" },
+    { name = "pytz" },
+    { name = "spiffworkflow" },
+]
+sdist = { url = "https://files.pythonhosted.org/packages/7e/2d/097e17f5da302b67acd55e4bdccc372dd9f7354a5f46b9a44f1bf2454c34/spiff_arena_common-0.1.61.tar.gz", hash = "sha256:c83d2a398e8362acba6f43118b4eff4b99a37e06b69f19daf382c172648e778e", size = 35308, upload-time = "2026-12-08T23:53:26.189Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/ba/77/90644c08d591875ceab4c221dec4bc12194da1183c4a6eb3b36a9fe75608/spiff_arena_common-0.1.38-py3-none-any.whl", hash = "sha256:6f40feb3b6e649bde10a72f7643890bc921e4996de2605cf59db03642dd68a7d", size = 14678, upload-time = "2026-06-18T14:10:50.433Z" },
+    { url = "https://files.pythonhosted.org/packages/04/d2/aeea485f5b3c2c3f5288d7541203bbda6b5dfe93834a8dde927970441cc2/spiff_arena_common-0.1.61-py3-none-any.whl", hash = "sha256:cab6f1b97aec54356d1bece49c071a72fc1ef17daa6ce425982f60d3a01ee5e5", size = 20235, upload-time = "2026-12-08T23:53:25.111Z" },
 ]
 
 [[package]]
 name = "spiffworkflow"
-version = "3.2.0"
-source = { git = "https://github.com/sartography/SpiffWorkflow?branch=main#d1a836f813adaaecca05c794cf1a9531d4e88ee0" }
+version = "3.2.1a1796662123"
+source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "lxml" },
+]
+sdist = { url = "https://files.pythonhosted.org/packages/cc/b8/1658c72cf95c0d2e9ba4d490ba511a7b134c2de8c95c513b41f044984c1c/spiffworkflow-3.2.1a1796662123.tar.gz", hash = "sha256:4f3201b586d2993d58f4a817a5ec1d7ce9086739125eb916c6c17dd5310fccdf", size = 184979, upload-time = "2026-12-07T16:48:56.503Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/b6/73/0f2cf12f0db43ae8d068e9828abe37328cf5f11d4b92ac041247e465cd5b/spiffworkflow-3.2.1a1796662123-py3-none-any.whl", hash = "sha256:0679645264921b9e231c7e78ff03e1d4ff5cdbddfcb3a8751b637438c0259f5d", size = 321998, upload-time = "2026-12-07T16:48:55.391Z" },
 ]
 
 [[package]]
@@ -2573,8 +2583,8 @@ requires-dist = [
     { name = "restrictedpython", specifier = ">=8.5" },
     { name = "security", specifier = ">=1.3.1" },
     { name = "sentry-sdk", extras = ["flask"], specifier = ">=2.26" },
-    { name = "spiff-arena-common", specifier = ">=0.1.37" },
-    { name = "spiffworkflow", git = "https://github.com/sartography/SpiffWorkflow?branch=main" },
+    { name = "spiff-arena-common", specifier = "==0.1.61" },
+    { name = "spiffworkflow", specifier = "==3.2.1a1796662123" },
     { name = "spiffworkflow-connector-command", git = "https://github.com/sartography/spiffworkflow-connector-command.git?branch=main" },
     { name = "sqlalchemy", specifier = ">=2.0.31" },
     { name = "sqlalchemy-stubs", git = "https://github.com/burnettk/sqlalchemy-stubs.git?branch=scoped-session-delete" },

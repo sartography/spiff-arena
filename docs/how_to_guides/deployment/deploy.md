@@ -53,6 +53,14 @@ For trusted Python initialization code, see
 operational instructions for individual extensions belong with their packages
 in the process-model repository.
 
+### Select a DMN execution profile
+
+Arena runs existing Business Rule Tasks with the legacy profile by default. To start a task with the standards profile, mount a reviewer-managed JSON file outside the process model directory and set `SPIFFWORKFLOW_BACKEND_DMN_APPROVALS_PATH` to its path on the API, scheduler and worker.
+
+Use the Arena process model identifier, such as `finance/invoices`, as a top-level key. Its value is a list of approvals. Each approval names the BPMN process (`process`), Business Rule Task (`task`) and decision (`decision`). Include the exact DMN text in `xml`, its UTF-8 SHA-256 digest in `sha256`, and the workflow data keys in `output_path` (for example, `["score"]`).
+
+A new run checks the approval against the current files. After editing an approved decision, replace its approval before starting a new run. An instance already paused before the decision resumes using its stored revision and execution profile.
+
 ### Sentry
 
 Set `SPIFFWORKFLOW_BACKEND_SENTRY_DSN` to send backend errors to Sentry. Without a DSN, Sentry is not initialized.
