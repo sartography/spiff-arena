@@ -9,6 +9,7 @@ import pytest
 from flask import Flask
 from flask import g
 from prometheus_client import REGISTRY
+from sqlalchemy import event
 from starlette.testclient import TestClient
 
 from spiffworkflow_backend.background_processing.celery_tasks.process_instance_task import (
@@ -30,6 +31,7 @@ from spiffworkflow_backend.services.message_service import MessageService
 from spiffworkflow_backend.services.process_instance_queue_service import ProcessInstanceIsAlreadyLockedError
 from spiffworkflow_backend.services.process_instance_queue_service import ProcessInstanceQueueService
 from spiffworkflow_backend.services.process_instance_runtime import ProcessInstanceRuntime
+from spiffworkflow_backend.services.process_instance_script_engine import CustomBpmnScriptEngine
 from spiffworkflow_backend.services.process_instance_service import ProcessInstanceService
 from spiffworkflow_backend.services.spec_file_service import SpecFileService
 from spiffworkflow_backend.services.workflow_execution_service import WorkflowExecutionServiceError
@@ -192,6 +194,7 @@ class TestMessageService(BaseTest):
             instrumentation: MessageSendInstrumentation | None = None,
             *,
             sweep_expired_messages: bool = True,
+            requeue_unmatched: bool = True,
         ) -> MessageInstanceModel | None:
             ready_message_count = int(
                 MessageInstanceModel.query.filter_by(
@@ -214,6 +217,7 @@ class TestMessageService(BaseTest):
                 claim_message_instance=claim_message_instance,
                 instrumentation=instrumentation,
                 sweep_expired_messages=sweep_expired_messages,
+                requeue_unmatched=requeue_unmatched,
             )
 
         with patch.object(MessageService, "correlate_send_message", side_effect=observing_correlate_send_message):
@@ -862,8 +866,18 @@ class TestMessageService(BaseTest):
         self, app: Flask, with_db_and_bpmn_file_cleanup: None
     ) -> None:
         payload = {"values": ["秘密" * 40000]}
+        process_instance = ProcessInstanceModel(
+            process_model_identifier="test_group/expiry",
+            process_model_display_name="expiry",
+            process_initiator_id=self.find_or_create_user().id,
+            status=ProcessInstanceStatus.waiting.value,
+        )
+        db.session.add(process_instance)
+        db.session.flush()
         message = MessageInstanceModel(message_type="send", name="expiry", payload=payload, status="ready")
-        receiver = MessageInstanceModel(message_type="receive", name="expiry", status="ready")
+        receiver = MessageInstanceModel(
+            message_type="receive", name="expiry", status="ready", process_instance_id=process_instance.id
+        )
         db.session.add_all([message, receiver])
         db.session.flush()
         db.session.add_all(
@@ -1203,3 +1217,214 @@ class TestMessageService(BaseTest):
         assert rejected.value.error_code == "message_not_accepted"
         assert rejected.value.status_code == 400
         assert isinstance(rejected.value.__cause__, ProcessInstanceIsAlreadyLockedError)
+
+    def _create_correlating_receivers(self, statuses: list[str]) -> MessageInstanceModel:
+        user = self.find_or_create_user()
+        for status in statuses:
+            process_instance = ProcessInstanceModel(
+                process_model_identifier="test_group/booking",
+                process_model_display_name="booking",
+                process_initiator_id=user.id,
+                status=status,
+            )
+            db.session.add(process_instance)
+            db.session.flush()
+            ProcessInstanceQueueService.enqueue_new_process_instance(process_instance, 0)
+            receive = MessageInstanceModel(
+                process_instance_id=process_instance.id,
+                message_type=MessageTypes.receive.value,
+                name="booking_message",
+                status=MessageStatuses.ready.value,
+                correlation_keys={"booking_key": {"booking_id": 7}},
+            )
+            db.session.add(receive)
+            db.session.add(
+                MessageInstanceCorrelationRuleModel(
+                    message_instance=receive,
+                    name="booking_id",
+                    retrieval_expression="booking_id",
+                    correlation_key_names=["booking_key"],
+                )
+            )
+        send = MessageInstanceModel(
+            message_type=MessageTypes.send.value,
+            name="booking_message",
+            status=MessageStatuses.running.value,
+            payload={"booking_id": 7},
+        )
+        db.session.add(send)
+        db.session.commit()
+        return send
+
+    def test_receivers_of_instances_that_cannot_receive_are_skipped_without_locking(
+        self,
+        app: Flask,
+        with_db_and_bpmn_file_cleanup: None,
+    ) -> None:
+        # The query filters on active_statuses(); it must agree with can_receive_message() for every status.
+        for status in ProcessInstanceStatus.list():
+            assert ProcessInstanceModel(status=status).can_receive_message() == (status in ProcessInstanceModel.active_statuses())
+        cannot_receive = [
+            status for status in ProcessInstanceStatus.list() if status not in ProcessInstanceModel.active_statuses()
+        ]
+        assert set(cannot_receive) == {"complete", "error", "terminated", "suspended"}
+        send = self._create_correlating_receivers(cannot_receive * 5)
+
+        with patch.object(ProcessInstanceQueueService, "dequeued") as dequeued:
+            assert MessageService._try_correlate_with_existing_receiver(send, None) is None
+
+        dequeued.assert_not_called()
+        assert MessageInstanceModel.query.filter_by(status=MessageStatuses.ready.value).count() == len(cannot_receive) * 5
+
+    def test_receiver_is_still_rechecked_under_the_lock(
+        self,
+        app: Flask,
+        with_db_and_bpmn_file_cleanup: None,
+    ) -> None:
+        # The instance can be terminated between the query and taking its lock.
+        send = self._create_correlating_receivers([ProcessInstanceStatus.waiting.value])
+        process_instance = ProcessInstanceModel.query.one()
+        original_dequeue = ProcessInstanceQueueService._dequeue
+
+        def terminate_then_dequeue(instance: ProcessInstanceModel) -> None:
+            ProcessInstanceModel.query.filter_by(id=instance.id).update({"status": "terminated"})
+            db.session.commit()
+            db.session.refresh(instance)
+            original_dequeue(instance)
+
+        with patch.object(ProcessInstanceQueueService, "_dequeue", side_effect=terminate_then_dequeue) as dequeue:
+            assert MessageService._try_correlate_with_existing_receiver(send, None) is None
+
+        dequeue.assert_called_once()
+        receive = MessageInstanceModel.query.filter_by(process_instance_id=process_instance.id).one()
+        assert receive.status == MessageStatuses.ready.value
+
+    def test_retrieval_expressions_are_evaluated_once_per_send(
+        self,
+        app: Flask,
+        with_db_and_bpmn_file_cleanup: None,
+    ) -> None:
+        # Every receiver correlates on a different booking, so none matches and all are compared.
+        send = self._create_correlating_receivers([ProcessInstanceStatus.waiting.value] * 20)
+        for index, receive in enumerate(MessageInstanceModel.query.filter_by(message_type="receive").all()):
+            receive.correlation_keys = {"booking_key": {"booking_id": 100 + index}}
+        db.session.commit()
+
+        evaluations: list[str] = []
+        original_engine = CustomBpmnScriptEngine
+
+        def counting_engine() -> CustomBpmnScriptEngine:
+            engine = original_engine()
+            original_evaluate = engine.environment.evaluate
+
+            def evaluate(expression: str, context: dict) -> Any:
+                evaluations.append(expression)
+                return original_evaluate(expression, context)
+
+            engine.environment.evaluate = evaluate
+            return engine
+
+        with patch("spiffworkflow_backend.services.message_service.CustomBpmnScriptEngine", side_effect=counting_engine):
+            assert MessageService._try_correlate_with_existing_receiver(send, None) is None
+
+        assert evaluations == ["booking_id"]
+
+    def test_failing_retrieval_expression_does_not_correlate_and_is_cached(
+        self,
+        app: Flask,
+        with_db_and_bpmn_file_cleanup: None,
+    ) -> None:
+        send = self._create_correlating_receivers([ProcessInstanceStatus.waiting.value] * 3)
+        send.payload = {"other": 1}
+        db.session.commit()
+        retrieval_results: dict[str, Any] = {}
+        engine = CustomBpmnScriptEngine()
+        receives = MessageInstanceModel.query.filter_by(message_type="receive").all()
+        with patch.object(engine.environment, "evaluate", side_effect=NameError("booking_id")) as evaluate:
+            assert not any(receive.correlates(send, engine, retrieval_results=retrieval_results) for receive in receives)
+        assert evaluate.call_count == 1
+
+    def test_unmatched_send_without_ttl_is_never_requeued_for_the_scheduler(
+        self,
+        app: Flask,
+        with_db_and_bpmn_file_cleanup: None,
+    ) -> None:
+        # Before the send is rejected, the scheduled correlation job tries to claim it. It must not get it:
+        # if it could, it would requeue the send after the rejection missed, and retry it forever.
+        g.user = self.find_or_create_user()
+        original_mark_not_accepted = MessageService._mark_send_message_not_accepted
+        scheduler_claims: list[bool] = []
+
+        def scheduler_runs_first(message_instance: MessageInstanceModel, *args: Any, **kwargs: Any) -> bool:
+            scheduler_claims.append(MessageService._claim_ready_message_instance(message_instance))
+            return original_mark_not_accepted(message_instance, *args, **kwargs)
+
+        with (
+            patch.object(MessageService, "_mark_send_message_not_accepted", side_effect=scheduler_runs_first),
+            pytest.raises(ApiError) as exception_info,
+        ):
+            MessageService.run_process_model_from_message(
+                "message_without_receiver",
+                {"reference_id": 1001},
+                ProcessInstanceExecutionMode.asynchronous.value,
+            )
+
+        assert exception_info.value.error_code == "message_not_accepted"
+        assert scheduler_claims == [False]
+        message_instance = MessageInstanceModel.query.filter_by(name="message_without_receiver").one()
+        assert message_instance.status == MessageStatuses.not_accepted.value
+
+    def test_a_locked_match_does_not_reload_the_other_receivers(
+        self,
+        app: Flask,
+        with_db_and_bpmn_file_cleanup: None,
+    ) -> None:
+        # Taking a lock commits, which expires every loaded receiver. Receivers that do not match must
+        # already have been ruled out by then, or each would be reloaded with its own queries.
+        send = self._create_correlating_receivers([ProcessInstanceStatus.waiting.value] * 50)
+        receives = MessageInstanceModel.query.filter_by(message_type="receive").order_by(MessageInstanceModel.id).all()
+        for index, receive in enumerate(receives[1:]):
+            receive.correlation_keys = {"booking_key": {"booking_id": 100 + index}}
+        ProcessInstanceQueueModel.query.filter_by(process_instance_id=receives[0].process_instance_id).update(
+            {"locked_by": "another worker", "locked_at_in_seconds": round(time.time())}
+        )
+        db.session.commit()
+        db.session.expire_all()
+
+        statements: list[str] = []
+
+        def record_statement(*args: Any) -> None:
+            statements.append(args[2])
+
+        engine = db.engine
+        event.listen(engine, "before_cursor_execute", record_statement)  # type: ignore[no-untyped-call]
+        try:
+            assert MessageService._try_correlate_with_existing_receiver(send, None) is None
+        finally:
+            event.remove(engine, "before_cursor_execute", record_statement)  # type: ignore[no-untyped-call]
+
+        assert len(statements) < 20, statements
+
+    def test_expiry_diagnostics_ignore_receivers_of_instances_that_cannot_receive(
+        self,
+        app: Flask,
+        with_db_and_bpmn_file_cleanup: None,
+    ) -> None:
+        self._create_correlating_receivers([ProcessInstanceStatus.terminated.value] * 3)
+        expires_at_in_seconds = round(time.time()) + 5
+        expiring_send = MessageInstanceModel(
+            message_type=MessageTypes.send.value,
+            name="booking_message",
+            payload={"booking_id": 7},
+            status=MessageStatuses.ready.value,
+            message_instance_uuid="77777777-7777-4777-8777-777777777777",
+            expires_at_in_seconds=expires_at_in_seconds,
+        )
+        db.session.add(expiring_send)
+        db.session.commit()
+
+        MessageService.expire_ready_send_messages(now_in_seconds=expires_at_in_seconds + 1)
+
+        db.session.refresh(expiring_send)
+        assert expiring_send.status == MessageStatuses.expired.value
+        assert "No receive event was waiting for message 'booking_message'" in expiring_send.failure_cause
