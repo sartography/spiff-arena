@@ -129,6 +129,20 @@ def test_declared_dialect_on_start_and_cold_restore(dialect, expected):
     assert step(None, saved)["result"]["score"] is expected
 
 
+def test_feel_date_literal_and_exponent_on_start_and_cold_restore():
+    xml = """<definitions xmlns="https://www.omg.org/spec/DMN/20240513/MODEL/" name="Model" namespace="urn:test">
+      <decision id="score" name="Score"><literalExpression>
+        <text>if @"2026-12-13" = date(2026, 12, 13) then -2 ** 2 ** 3 else 0</text>
+      </literalExpression></decision>
+    </definitions>"""
+    approvals = DmnApprovals([record(xml)])
+    specs, error = specs_for(approvals, xml)
+    assert error is None
+    assert step(specs, {}, approvals)["result"]["score"] == 64
+    saved = step(specs, {}, approvals, "oneAtATime")["state"]
+    assert step(None, saved)["result"]["score"] == 64
+
+
 @pytest.mark.parametrize("element", ["definitions", "outputEntry"])
 def test_new_table_with_a_b_feel_declaration_requires_approval(element):
     language = "https://www.omg.org/spec/DMN/20240513/B-FEEL/"
