@@ -22,8 +22,8 @@ class ReviewedAdHocParser(AdHocParser):  # type: ignore
         super().add_tasks()
         approvals = self.parser.dmn_approvals
         if approvals is not None:
-            # SpiffWorkflow's ad hoc scan checks only PARSER_CLASSES, so it drops every businessRuleTask
-            # without an incoming flow. Add back the approved ones; unapproved ones are still dropped.
+            # SpiffWorkflow's ad hoc scan checks only PARSER_CLASSES, so it skips businessRuleTasks without an
+            # incoming flow. Add back the approved ones; unapproved ones are still skipped.
             for node in self.xpath("./bpmn:businessRuleTask[not(bpmn:incoming)]"):
                 if (self.bpmn_id, node.get("id")) in approvals.bindings:
                     self.parse_node(node)
@@ -77,8 +77,8 @@ class MyCustomParser(SpiffBpmnParser):  # type: ignore
             self.add_dmn_files_by_glob(str(directory / "*.dmn"))
             return
         for path in directory.glob("*.dmn"):
-            # Name a file of the started model by its basename, like the files Arena passes in, and a file of another
-            # model by its path under the process model root, so approvals do not depend on where models are mounted.
+            # Files of the started model are named by basename, as Arena passes them in. Files of other models are
+            # named by their path under the process model root, so approvals do not depend on where it is mounted.
             filename = path.name if directory == model_directory else self._path_under_model_root(path)
             self.add_dmn_str(path.read_bytes(), filename=filename, import_namespaces=self.dmn_approvals.import_namespaces)
 

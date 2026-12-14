@@ -63,7 +63,7 @@ class WorkflowSpecService:
                         if parser.dmn_approvals is None:
                             parser.add_dmn_xml(ProcessModelService.get_etree_from_xml_bytes(data), filename=filename)
                         else:
-                            # The approval and saved definition include the original XML declaration, comments and whitespace.
+                            # Keep the exact text: approvals compare it, and the saved definition stores it.
                             parser.add_dmn_str(data, filename=filename, import_namespaces=parser.dmn_approvals.import_namespaces)
                 except XMLSyntaxError as exception:
                     raise ApiError.from_invalid_xml(filename, exception) from exception
