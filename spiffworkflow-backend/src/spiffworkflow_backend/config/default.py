@@ -57,7 +57,6 @@ configs_with_structures = normalized_environment(environ)
 ### basic
 config_from_env("FLASK_SESSION_SECRET_KEY")
 config_from_env("SPIFFWORKFLOW_BACKEND_BPMN_SPEC_ABSOLUTE_DIR")
-config_from_env("SPIFFWORKFLOW_BACKEND_DMN_APPROVALS_PATH")
 
 # used mostly by boot_server_in_docker. app only needs to know about it if running with internal openid server
 config_from_env("SPIFFWORKFLOW_BACKEND_SERVER_WORKER_COUNT")

@@ -1,0 +1,183 @@
+import json
+from itertools import pairwise
+from pathlib import Path
+from typing import Any
+
+import pytest
+from flask import Flask
+from SpiffWorkflow.bpmn.workflow import BpmnWorkflow  # type: ignore
+from SpiffWorkflow.dmn.engine.standards import StandardsDecision  # type: ignore
+from SpiffWorkflow.util.task import TaskState  # type: ignore
+
+from spiffworkflow_backend.exceptions.api_error import ApiError
+from spiffworkflow_backend.models.process_instance import ProcessInstanceStatus
+from spiffworkflow_backend.services.process_instance_runtime import ProcessInstanceRuntime
+from spiffworkflow_backend.services.process_model_test_runner_service import ProcessModelTestRunner
+from spiffworkflow_backend.services.spec_file_service import SpecFileService
+from spiffworkflow_backend.services.workflow_spec_service import WorkflowSpecService
+from tests.spiffworkflow_backend.helpers.base_test import BaseTest
+from tests.spiffworkflow_backend.helpers.test_data import load_test_spec
+
+FEEL = "https://www.omg.org/spec/DMN/20191111/FEEL/"
+BFEEL = "https://www.omg.org/spec/DMN/20240513/B-FEEL/"
+
+
+def policy_dmn(language: str | None = FEEL, decision_id: str = "score", namespace: str = "urn:policy", extra: str = "") -> str:
+    """A decision table whose one output is named points, so legacy and standards results land under different keys."""
+    declared = f' expressionLanguage="{language}"' if language else ""
+    return (
+        '<?xml version="1.0" encoding="UTF-8"?>\n'
+        f'<definitions xmlns="https://www.omg.org/spec/DMN/20191111/MODEL/" id="model" name="Policy" namespace="{namespace}"'
+        f'{declared}>{extra}<decision id="{decision_id}" name="Score"><decisionTable id="table">'
+        '<input id="input"><inputExpression typeRef="number"><text>4</text></inputExpression></input>'
+        '<output id="output" name="points" typeRef="number"/><rule id="rule"><inputEntry id="any"><text>-</text></inputEntry>'
+        '<outputEntry id="two"><text>2</text></outputEntry></rule></decisionTable></decision></definitions>\n'
+    )
+
+
+def rule_task(task_id: str, decision_ref: str = "score", result_variable: str | None = None) -> str:
+    extra = f"<spiff:resultVariable>{result_variable}</spiff:resultVariable>" if result_variable else ""
+    return (
+        f'<businessRuleTask id="{task_id}"><extensionElements>'
+        f"<spiff:calledDecisionId>{decision_ref}</spiff:calledDecisionId>{extra}</extensionElements></businessRuleTask>"
+    )
+
+
+def process_bpmn(*tasks: tuple[str, str]) -> bytes:
+    """A process that runs the given (id, element) tasks in order."""
+    ids = ["start", *(task_id for task_id, _ in tasks), "end"]
+    flows = "".join(
+        f'<sequenceFlow id="flow{index}" sourceRef="{a}" targetRef="{b}"/>' for index, (a, b) in enumerate(pairwise(ids))
+    )
+    return (
+        '<definitions xmlns="http://www.omg.org/spec/BPMN/20100524/MODEL"'
+        ' xmlns:spiff="http://spiffworkflow.org/bpmn/schema/1.0/core" targetNamespace="test">'
+        '<process id="main" isExecutable="true"><startEvent id="start"/>'
+        + "".join(element for _, element in tasks)
+        + f'<endEvent id="end"/>{flows}</process></definitions>'
+    ).encode()
+
+
+def compile_model(*files: tuple[str, str, bytes]) -> tuple[Any, Any]:
+    with Flask(__name__).app_context():
+        return WorkflowSpecService.get_spec_from_files(files, "finance", "main")
+
+
+def run(spec: Any, subprocesses: Any) -> dict:
+    workflow = BpmnWorkflow(spec, subprocess_specs=subprocesses)
+    workflow.do_engine_steps()
+    assert workflow.is_completed()
+    return workflow.get_tasks(state=TaskState.COMPLETED, spec_name="end")[0].data  # type: ignore[no-any-return]
+
+
+@pytest.mark.parametrize(
+    ("language", "standards"),
+    [(FEEL, True), (BFEEL, True), (None, False), ("FEEL", False)],
+    ids=["feel-uri", "b-feel-uri", "undeclared", "bare-feel"],
+)
+def test_declared_feel_or_b_feel_file_runs_on_the_standards_engine(language: str | None, standards: bool) -> None:
+    spec, subprocesses = compile_model(
+        ("policy.bpmn", "bpmn", process_bpmn(("rule", rule_task("rule")))),
+        ("policy.dmn", "dmn", policy_dmn(language).encode()),
+    )
+    engine = spec.task_specs["rule"].dmnEngine
+    assert isinstance(engine, StandardsDecision) == standards
+    data = run(spec, subprocesses)
+    # The standards engine writes under the decision id; legacy merges each output name.
+    assert data == ({"score": 2} if standards else {"points": 2})
+
+
+def test_result_variable_chooses_the_key() -> None:
+    spec, subprocesses = compile_model(
+        ("policy.bpmn", "bpmn", process_bpmn(("rule", rule_task("rule", result_variable="reviewed_score")))),
+        ("policy.dmn", "dmn", policy_dmn().encode()),
+    )
+    assert run(spec, subprocesses) == {"reviewed_score": 2}
+
+
+@pytest.mark.parametrize(
+    ("decision_id", "result_variable", "message"),
+    [
+        ("Decision-1", None, "'Decision-1': a data key starts with a letter"),
+        ("score", "two words", "'two words': a data key starts with a letter"),
+    ],
+    ids=["decision-id", "result-variable"],
+)
+def test_unusable_result_key_is_a_validation_error(decision_id: str, result_variable: str | None, message: str) -> None:
+    with pytest.raises(ApiError) as raised:
+        compile_model(
+            ("policy.bpmn", "bpmn", process_bpmn(("rule", rule_task("rule", decision_id, result_variable)))),
+            ("policy.dmn", "dmn", policy_dmn(decision_id=decision_id).encode()),
+        )
+    assert raised.value.error_code == "process_instance_validation_error"
+    assert message in raised.value.message
+    assert ("Set spiffworkflow:resultVariable" in raised.value.message) == (result_variable is None)
+
+
+def test_standards_file_with_imports_is_rejected() -> None:
+    namespace = "https://www.omg.org/spec/DMN/20191111/MODEL/"
+    imported = f'<import name="Rates" namespace="urn:rates" importType="{namespace}"/>'
+    with pytest.raises(ApiError, match="cannot import other models yet"):
+        compile_model(
+            ("policy.bpmn", "bpmn", process_bpmn(("rule", rule_task("rule")))),
+            ("policy.dmn", "dmn", policy_dmn(extra=imported).encode()),
+        )
+
+
+def test_a_standards_copy_of_a_decision_needs_qualified_references() -> None:
+    files = [
+        ("policy.dmn", "dmn", policy_dmn(None).encode()),
+        ("policy_feel.dmn", "dmn", policy_dmn(namespace="urn:policy-feel").encode()),
+    ]
+    with pytest.raises(ApiError, match="Ambiguous DMN decision 'score'"):
+        compile_model(("policy.bpmn", "bpmn", process_bpmn(("rule", rule_task("rule")))), *files)
+
+    bpmn = process_bpmn(("old", rule_task("old", "policy.dmn#score")), ("new", rule_task("new", "policy_feel.dmn#score")))
+    spec, subprocesses = compile_model(("policy.bpmn", "bpmn", bpmn), *files)
+    assert not isinstance(spec.task_specs["old"].dmnEngine, StandardsDecision)
+    assert isinstance(spec.task_specs["new"].dmnEngine, StandardsDecision)
+    assert run(spec, subprocesses) == {"points": 2, "score": 2}
+
+
+def test_standards_task_in_ad_hoc_subprocess() -> None:
+    adhoc = f'<adHocSubProcess id="adhoc">{rule_task("rule")}</adHocSubProcess>'
+    _, subprocesses = compile_model(
+        ("policy.bpmn", "bpmn", process_bpmn(("adhoc", adhoc))),
+        ("policy.dmn", "dmn", policy_dmn().encode()),
+    )
+    assert isinstance(subprocesses["adhoc"].task_specs["rule"].dmnEngine, StandardsDecision)
+
+
+def test_model_tester_runs_a_standards_file(app: Flask, tmp_path: Path) -> None:
+    model = tmp_path / "finance"
+    model.mkdir()
+    (model / "policy.bpmn").write_bytes(process_bpmn(("rule", rule_task("rule"))))
+    (model / "policy.dmn").write_text(policy_dmn())
+    (model / "test_policy.json").write_text(json.dumps({"score": {"expected_output_json": {"score": 2}}}))
+    runner = ProcessModelTestRunner("finance", str(tmp_path), process_model_directory_for_test_discovery=str(model))
+    runner.run()
+    assert len(runner.passing_tests()) == 1, runner.failing_tests_formatted()
+
+
+class TestSavedStandardsDecision(BaseTest):
+    def test_paused_instance_keeps_its_decision_after_the_file_changes(
+        self, app: Flask, with_db_and_bpmn_file_cleanup: None
+    ) -> None:
+        process_model = load_test_spec("test_group/standards_dmn", process_model_source_directory="standards_dmn")
+        paused = self.create_process_instance_from_process_model(process_model)
+        ProcessInstanceRuntime(paused).do_engine_steps(save=True)
+
+        # Make the file legacy and change its result while the instance waits at the manual task.
+        legacy = SpecFileService.get_data(process_model, "policy.dmn").replace(f' expressionLanguage="{FEEL}"'.encode(), b"")
+        SpecFileService.update_file(process_model, "policy.dmn", legacy.replace(b">2<", b">3<"))
+
+        runtime = ProcessInstanceRuntime(paused)
+        self.complete_next_manual_task(runtime)
+        assert paused.status == ProcessInstanceStatus.complete.value
+        assert runtime.get_data() == {"score": 2}
+
+        new = self.create_process_instance_from_process_model(process_model)
+        runtime = ProcessInstanceRuntime(new)
+        runtime.do_engine_steps(save=True)
+        self.complete_next_manual_task(runtime)
+        assert runtime.get_data() == {"points": 3}

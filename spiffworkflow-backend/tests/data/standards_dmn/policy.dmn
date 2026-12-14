@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<definitions xmlns="https://www.omg.org/spec/DMN/20191111/MODEL/" id="policy" name="Policy" namespace="urn:policy" expressionLanguage="https://www.omg.org/spec/DMN/20191111/FEEL/">
+  <decision id="score" name="Score">
+    <decisionTable id="table">
+      <input id="input">
+        <inputExpression typeRef="number">
+          <text>4</text>
+        </inputExpression>
+      </input>
+      <output id="output" name="points" typeRef="number" />
+      <rule id="rule">
+        <inputEntry id="any">
+          <text>-</text>
+        </inputEntry>
+        <outputEntry id="two">
+          <text>2</text>
+        </outputEntry>
+      </rule>
+    </decisionTable>
+  </decision>
+</definitions>
