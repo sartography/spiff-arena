@@ -38,6 +38,9 @@ This policy is useful when you want to prioritize the order of rules.
 **Collect:** All rules that match the inputs are selected, and the outputs from those rules are collected and returned as a list or a collection.
 This policy allows for gathering multiple results.
 
+A table evaluated as Python supports only these three, and Collect without an aggregation such as Sum or Count.
+Other hit policies, and Collect aggregations, need FEEL (see below). A Python table that uses one is a validation error.
+
 ## Use FEEL Instead of Python
 
 By default, SpiffWorkflow evaluates DMN cells as Python (see the next section).

@@ -216,3 +216,39 @@ class TestSavedStandardsDecision(BaseTest):
         runtime.do_engine_steps(save=True)
         self.complete_next_manual_task(runtime)
         assert runtime.get_data() == {"points": 3}
+
+
+def with_hit_policy(dmn: str, hit_policy: str | None, aggregation: str | None = None) -> str:
+    attributes = "".join(
+        f' {name}="{value}"' for name, value in (("hitPolicy", hit_policy), ("aggregation", aggregation)) if value
+    )
+    return dmn.replace('<decisionTable id="table">', f'<decisionTable id="table"{attributes}>')
+
+
+@pytest.mark.parametrize(
+    ("language", "hit_policy"),
+    [(None, None), (None, "UNIQUE"), (None, "FIRST"), (None, "COLLECT"), ("python", "FIRST"), (FEEL, "ANY")],
+    ids=["python-default", "python-unique", "python-first", "python-collect", "declared-python-first", "feel-any"],
+)
+def test_supported_hit_policy_compiles(language: str | None, hit_policy: str | None) -> None:
+    spec, _ = compile_model(
+        ("policy.bpmn", "bpmn", process_bpmn(("rule", rule_task("rule")))),
+        ("policy.dmn", "dmn", with_hit_policy(policy_dmn(language), hit_policy).encode()),
+    )
+    assert spec.task_specs["rule"].dmnEngine is not None
+
+
+@pytest.mark.parametrize(
+    ("hit_policy", "aggregation"),
+    [("PRIORITY", None), ("ANY", None), ("RULE ORDER", None), ("OUTPUT ORDER", None), ("COLLECT", "SUM")],
+    ids=["priority", "any", "rule-order", "output-order", "collect-sum"],
+)
+def test_python_table_with_unsupported_hit_policy_is_a_validation_error(hit_policy: str, aggregation: str | None) -> None:
+    with pytest.raises(ApiError) as raised:
+        compile_model(
+            ("policy.bpmn", "bpmn", process_bpmn(("rule", rule_task("rule")))),
+            ("policy.dmn", "dmn", with_hit_policy(policy_dmn(None), hit_policy, aggregation).encode()),
+        )
+    assert raised.value.error_code == "process_instance_validation_error"
+    policy = " ".join(filter(None, (hit_policy, aggregation)))
+    assert f"uses the {policy} hit policy, which Python DMN tables do not support" in raised.value.message

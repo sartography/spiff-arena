@@ -51,6 +51,24 @@ def declares_standards_language(model: Any) -> bool:
     )
 
 
+# The Python engine returns the first matching rule for every hit policy except COLLECT, which it returns as lists
+# without aggregating them. That is what UNIQUE and FIRST mean, apart from UNIQUE not checking for a second match.
+# Other policies would quietly give a different answer than they promise, so a Python table cannot use them.
+PYTHON_HIT_POLICIES = ("UNIQUE", "FIRST", "COLLECT")
+
+
+def check_python_hit_policy(table: Any, node: etree._Element) -> None:
+    if table.hit_policy in PYTHON_HIT_POLICIES and not table.aggregation:
+        return
+    policy = " ".join(filter(None, (table.hit_policy, table.aggregation)))
+    raise ValidationException(
+        f"Decision {table.decision_id!r} uses the {policy} hit policy, which Python DMN tables do not support. Use"
+        " UNIQUE, FIRST or COLLECT without an aggregation, or declare FEEL on the file's definitions element to use"
+        " the FEEL engine, which supports every hit policy.",
+        node=node,
+    )
+
+
 class StandardsAdHocParser(AdHocParser):  # type: ignore
     def add_tasks(self) -> None:
         super().add_tasks()
@@ -93,7 +111,9 @@ class MyCustomParser(SpiffBpmnParser):  # type: ignore
     def get_engine(self, decision_ref: str, node: etree._Element) -> Any:
         model = self.standards_model(decision_ref)
         if model is None:
-            return super().get_engine(decision_ref, node)
+            engine = super().get_engine(decision_ref, node)
+            check_python_hit_policy(engine.decision_table, node)
+            return engine
         decision_id = decision_ref.rpartition("#")[2]
         if model.node.find("dmn:import", model.nsmap) is not None:
             raise ValidationException("A DMN file that declares FEEL or B-FEEL cannot import other models yet", node=node)
