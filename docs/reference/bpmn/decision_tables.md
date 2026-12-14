@@ -48,8 +48,9 @@ To use standard FEEL instead, set `expressionLanguage` on the file's `definition
              expressionLanguage="https://www.omg.org/spec/DMN/20191111/FEEL/">
 ```
 
-Use the FEEL URI for the file's DMN version (`20191111`, `20211108`, `20230324` or `20240513`), or `https://www.omg.org/spec/DMN/20240513/B-FEEL/` for B-FEEL.
 Every decision in the file then runs on SpiffWorkflow's standards engine, which supports FEEL and all DMN hit policies.
+You can also use the FEEL URI for another DMN version (`20211108`, `20230324` or `20240513`) or the bare name `FEEL`; they all run the same FEEL.
+For B-FEEL, use `https://www.omg.org/spec/DMN/20240513/B-FEEL/`. A bare `B-FEEL` is an error.
 A file without this declaration, or with any other value, keeps the Python behavior.
 
 A FEEL decision writes its whole result to one task data key: the decision id, unless the Business Rule Task sets another key with `<spiffworkflow:resultVariable>my_key</spiffworkflow:resultVariable>` in its extension elements.

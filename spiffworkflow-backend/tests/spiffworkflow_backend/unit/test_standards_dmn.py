@@ -72,8 +72,8 @@ def run(spec: Any, subprocesses: Any) -> dict:
 
 @pytest.mark.parametrize(
     ("language", "standards"),
-    [(FEEL, True), (BFEEL, True), (None, False), ("FEEL", False)],
-    ids=["feel-uri", "b-feel-uri", "undeclared", "bare-feel"],
+    [(FEEL, True), (BFEEL, True), ("FEEL", True), ("feel", True), (None, False), ("python", False)],
+    ids=["feel-uri", "b-feel-uri", "bare-feel", "bare-lowercase-feel", "undeclared", "other-value"],
 )
 def test_declared_feel_or_b_feel_file_runs_on_the_standards_engine(language: str | None, standards: bool) -> None:
     spec, subprocesses = compile_model(
@@ -85,6 +85,24 @@ def test_declared_feel_or_b_feel_file_runs_on_the_standards_engine(language: str
     data = run(spec, subprocesses)
     # The standards engine writes under the decision id; legacy merges each output name.
     assert data == ({"score": 2} if standards else {"points": 2})
+
+
+@pytest.mark.parametrize(
+    ("language", "message"),
+    [
+        ("B-FEEL", f'expressionLanguage "B-FEEL" is not a URI. Use {BFEEL} to run this file with B-FEEL.'),
+        ("Feel", "Unsupported decision expression language: 'Feel'"),
+    ],
+    ids=["bare-b-feel", "unusual-feel-spelling"],
+)
+def test_unclear_feel_declaration_is_a_validation_error(language: str, message: str) -> None:
+    with pytest.raises(ApiError) as raised:
+        compile_model(
+            ("policy.bpmn", "bpmn", process_bpmn(("rule", rule_task("rule")))),
+            ("policy.dmn", "dmn", policy_dmn(language).encode()),
+        )
+    assert raised.value.error_code == "process_instance_validation_error"
+    assert message in raised.value.message
 
 
 def test_result_variable_chooses_the_key() -> None:
