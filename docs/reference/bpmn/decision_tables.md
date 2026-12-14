@@ -54,7 +54,7 @@ For B-FEEL, use `https://www.omg.org/spec/DMN/20240513/B-FEEL/`. A bare `B-FEEL`
 A file without this declaration, or with any other value, keeps the Python behavior.
 
 A FEEL decision writes its whole result to one task data key: the decision id, unless the Business Rule Task sets another key with `<spiffworkflow:resultVariable>my_key</spiffworkflow:resultVariable>` in its extension elements.
-A key starts with a letter and has only letters, digits and underscores.
+A key starts with a letter, has only letters, digits and underscores, is at most 64 characters, and is not `true`, `false` or `null`.
 A Python decision instead writes each output column to the key named after it.
 
 FEEL files cannot import other DMN models yet.
