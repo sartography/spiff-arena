@@ -16,25 +16,37 @@ from spiffworkflow_backend.data_stores import register_data_store_classes
 from spiffworkflow_backend.services.custom_service_task import CustomServiceTask
 from spiffworkflow_backend.specs.start_event import StartEvent
 
-# A DMN file that declares one of these on its definitions element runs on the standards engine, in FEEL or
-# B-FEEL. So does a file that declares the bare name FEEL, as Camunda writes it; the engine rejects unusual
-# spellings such as Feel. Any other file keeps the legacy engine, which evaluates its cells as Python. The DMN
-# standard treats a file without a declaration as FEEL, so only an explicit declaration opts in.
+# A DMN file runs on the standards engine, in FEEL or B-FEEL, when its definitions element declares one of these
+# values: a DMN FEEL URI, the B-FEEL URI, or the bare name FEEL as Camunda writes it. A file without a declaration
+# keeps the legacy engine, which evaluates its cells as Python. The DMN standard treats an undeclared file as FEEL,
+# but existing Arena models rely on Python, so only an explicit declaration opts in. Any other value is an error,
+# so a near miss such as a FEEL URI without its trailing slash never runs as Python by accident.
 STANDARDS_EXPRESSION_LANGUAGES = {
     *(f"https://www.omg.org/spec/DMN/{date}/FEEL/" for date in ("20191111", "20211108", "20230324", "20240513")),
     BFEEL_URI,
+    "FEEL",
+    "feel",
 }
 
 
 def declares_standards_language(model: Any) -> bool:
-    language = model.node.get("expressionLanguage") or ""
+    language = model.node.get("expressionLanguage")
+    if language is None:
+        return False
+    if language in STANDARDS_EXPRESSION_LANGUAGES:
+        return True
     if language.lower() == "b-feel":
-        # B-FEEL has only its DMN 1.6 URI. Do not let the legacy engine run the file as Python.
+        # B-FEEL has only its DMN 1.6 URI.
         raise ValidationException(
             f'expressionLanguage "{language}" is not a URI. Use {BFEEL_URI} to run this file with B-FEEL.',
             file_name=model.filename,
         )
-    return language in STANDARDS_EXPRESSION_LANGUAGES or language.lower() == "feel"
+    raise ValidationException(
+        f'Unsupported expressionLanguage "{language}". Use FEEL, a DMN FEEL URI such as'
+        f" https://www.omg.org/spec/DMN/20191111/FEEL/, or {BFEEL_URI}. Remove the attribute to evaluate the file"
+        " as Python.",
+        file_name=model.filename,
+    )
 
 
 class StandardsAdHocParser(AdHocParser):  # type: ignore

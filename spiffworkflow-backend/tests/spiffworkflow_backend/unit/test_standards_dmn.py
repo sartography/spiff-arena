@@ -24,7 +24,7 @@ BFEEL = "https://www.omg.org/spec/DMN/20240513/B-FEEL/"
 
 def policy_dmn(language: str | None = FEEL, decision_id: str = "score", namespace: str = "urn:policy", extra: str = "") -> str:
     """A decision table whose one output is named points, so legacy and standards results land under different keys."""
-    declared = f' expressionLanguage="{language}"' if language else ""
+    declared = f' expressionLanguage="{language}"' if language is not None else ""
     return (
         '<?xml version="1.0" encoding="UTF-8"?>\n'
         f'<definitions xmlns="https://www.omg.org/spec/DMN/20191111/MODEL/" id="model" name="Policy" namespace="{namespace}"'
@@ -72,8 +72,15 @@ def run(spec: Any, subprocesses: Any) -> dict:
 
 @pytest.mark.parametrize(
     ("language", "standards"),
-    [(FEEL, True), (BFEEL, True), ("FEEL", True), ("feel", True), (None, False), ("python", False)],
-    ids=["feel-uri", "b-feel-uri", "bare-feel", "bare-lowercase-feel", "undeclared", "other-value"],
+    [
+        (FEEL, True),
+        ("https://www.omg.org/spec/DMN/20240513/FEEL/", True),
+        (BFEEL, True),
+        ("FEEL", True),
+        ("feel", True),
+        (None, False),
+    ],
+    ids=["feel-uri", "dmn-1-6-feel-uri", "b-feel-uri", "bare-feel", "bare-lowercase-feel", "undeclared"],
 )
 def test_declared_feel_or_b_feel_file_runs_on_the_standards_engine(language: str | None, standards: bool) -> None:
     spec, subprocesses = compile_model(
@@ -91,9 +98,19 @@ def test_declared_feel_or_b_feel_file_runs_on_the_standards_engine(language: str
     ("language", "message"),
     [
         ("B-FEEL", f'expressionLanguage "B-FEEL" is not a URI. Use {BFEEL} to run this file with B-FEEL.'),
-        ("Feel", "Unsupported decision expression language: 'Feel'"),
+        ("Feel", 'Unsupported expressionLanguage "Feel"'),
+        (
+            "https://www.omg.org/spec/DMN/20191111/FEEL",
+            'Unsupported expressionLanguage "https://www.omg.org/spec/DMN/20191111/FEEL"',
+        ),
+        (
+            "http://www.omg.org/spec/DMN/20191111/FEEL/",
+            'Unsupported expressionLanguage "http://www.omg.org/spec/DMN/20191111/FEEL/"',
+        ),
+        ("python", 'Unsupported expressionLanguage "python"'),
+        ("", 'Unsupported expressionLanguage ""'),
     ],
-    ids=["bare-b-feel", "unusual-feel-spelling"],
+    ids=["bare-b-feel", "unusual-feel-spelling", "feel-uri-without-trailing-slash", "feel-uri-over-http", "python", "empty"],
 )
 def test_unclear_feel_declaration_is_a_validation_error(language: str, message: str) -> None:
     with pytest.raises(ApiError) as raised:
