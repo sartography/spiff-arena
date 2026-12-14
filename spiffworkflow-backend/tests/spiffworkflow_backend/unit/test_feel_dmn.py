@@ -6,7 +6,7 @@ from typing import Any
 import pytest
 from flask import Flask
 from SpiffWorkflow.bpmn.workflow import BpmnWorkflow  # type: ignore
-from SpiffWorkflow.dmn.engine.standards import StandardsDecision as FeelDecision  # type: ignore
+from SpiffWorkflow.dmn.engine.feel_decisions import FeelDecision  # type: ignore
 from SpiffWorkflow.util.task import TaskState  # type: ignore
 
 from spiffworkflow_backend.exceptions.api_error import ApiError
