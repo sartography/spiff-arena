@@ -55,9 +55,17 @@ in the process-model repository.
 
 ### Select a DMN execution profile
 
-Arena runs existing Business Rule Tasks with the legacy profile by default. To start a task with the standards profile, mount a reviewer-managed JSON file outside the process model directory and set `SPIFFWORKFLOW_BACKEND_DMN_APPROVALS_PATH` to its path on the API, scheduler and worker.
+Arena runs existing Business Rule Tasks with the legacy profile by default. To start a task with the standards profile, mount a reviewer-managed JSON file outside the process model directory and set `SPIFFWORKFLOW_BACKEND_DMN_APPROVALS_PATH` to its path on the API, scheduler and worker. Arena reads the file each time it starts an instance, so edits need no restart. If the file is missing or invalid, no instance starts.
 
-Use the Arena process model identifier, such as `finance/invoices`, as a top-level key. Its value is a list of approvals. Each approval names the BPMN process (`process`), Business Rule Task (`task`) and decision (`decision`). Include the exact DMN text in `xml`, its UTF-8 SHA-256 digest in `sha256`, and the workflow data keys in `output_path` (for example, `["score"]`).
+Use the identifier of the process model that is started, such as `finance/invoices`, as a top-level key. Its value is a list of approvals. They also cover the processes that model calls, but only when that model is started: when another model calls it, its own approvals do not apply. Each approval has:
+
+- `process`: the id of the process that contains the task, or of the subprocess when the task is inside one
+- `task`: the Business Rule Task id
+- `decision`: the task's decision reference, exactly as the task gives it (for example, `score` or `policy.dmn#score`)
+- `xml`: the exact DMN text, and `sha256`: its UTF-8 SHA-256 digest
+- `output_path`: the workflow data keys for the result (for example, `["score"]`)
+- `result_format` (optional): `json` (the default) or `typed`
+- `catalog` (optional, for a DMN that imports other models): maps each imported model's namespace to its `file`, `version` and `approvedSha256` (the SHA-256 digest of the file's text). Give `file` as the file name for a file in the started model, and as its path under the process model directory for a file in another model, such as `shared/rates/rates.dmn`.
 
 A new run checks the approval against the current files. After editing an approved decision, replace its approval before starting a new run. An instance already paused before the decision resumes using its stored revision and execution profile.
 
