@@ -190,10 +190,8 @@ class MessageService:
         receiver may have been locked or unable to receive the message before its TTL elapsed.
         """
         failure_cause = "Expired before any process instance received it."
-        waiting_receive_messages_query = MessageInstanceModel.query.filter_by(
-            name=message_instance_send.name,
-            status=MessageStatuses.ready.value,
-            message_type=MessageTypes.receive.value,
+        waiting_receive_messages_query = cls._receivable_ready_receive_messages_query().filter(
+            MessageInstanceModel.name == message_instance_send.name
         )
         waiting_count = waiting_receive_messages_query.count()
         if waiting_count == 0:
@@ -255,12 +253,15 @@ class MessageService:
         instrumentation: MessageSendInstrumentation | None = None,
         *,
         sweep_expired_messages: bool = True,
+        requeue_unmatched: bool = True,
     ) -> MessageInstanceModel | None:
         """Connects the given send message to a 'receive' message if possible.
 
         :param message_instance_send:
         :param sweep_expired_messages: Disable when the caller already swept expired messages.
             The individual message's TTL is still checked before correlation.
+        :param requeue_unmatched: Put an unmatched send back to ready so the scheduled correlation job
+            retries it. Disable when the caller will settle an unmatched send itself; it is then left running.
         :return: the message instance that received this message.
         """
         if sweep_expired_messages:
@@ -324,6 +325,9 @@ class MessageService:
         if message_instance_send.status == MessageStatuses.not_accepted.value:
             return None
 
+        if not requeue_unmatched:
+            return None
+
         # No match found - reset send message to ready so it can be tried again later
         with instrumentation.phase("reset_unmatched_send_message") if instrumentation is not None else contextlib.nullcontext():
             message_instance_send.status = MessageStatuses.ready.value
@@ -378,6 +382,22 @@ class MessageService:
         return column == message_instance_send.name
 
     @classmethod
+    def _receivable_ready_receive_messages_query(cls) -> Any:
+        """Ready receive messages whose process instance can take a message now.
+
+        active_statuses() are exactly the statuses where can_receive_message() is true. Terminated instances
+        keep their ready receive messages, so without this filter they count as waiting receivers.
+        """
+        return (
+            MessageInstanceModel.query.join(
+                ProcessInstanceModel, ProcessInstanceModel.id == MessageInstanceModel.process_instance_id
+            )
+            .filter(MessageInstanceModel.status == MessageStatuses.ready.value)
+            .filter(MessageInstanceModel.message_type == MessageTypes.receive.value)
+            .filter(ProcessInstanceModel.status.in_(ProcessInstanceModel.active_statuses()))  # type: ignore
+        )
+
+    @classmethod
     def _try_correlate_with_existing_receiver(
         cls,
         message_instance_send: MessageInstanceModel,
@@ -387,28 +407,37 @@ class MessageService:
         instrumentation: MessageSendInstrumentation | None = None,
     ) -> MessageInstanceModel | None:
         """Try to find and correlate with an existing process instance waiting for this message."""
+        # Skip receivers whose process instance cannot take the message. Each receiver that correlates costs
+        # a lock round trip before can_receive_message is checked, so leaving them in this query made every
+        # send slower. can_receive_message is checked again under the lock: the status can change meanwhile.
         available_receive_messages_query = (
-            MessageInstanceModel.query.options(selectinload(MessageInstanceModel.correlation_rules))
+            cls._receivable_ready_receive_messages_query()
+            .options(selectinload(MessageInstanceModel.correlation_rules))
             .filter(cls._message_name_matches(MessageInstanceModel.name, message_instance_send))
-            .filter_by(
-                status=MessageStatuses.ready.value,
-                message_type=MessageTypes.receive.value,
-            )
+            .order_by(MessageInstanceModel.id)
         )
         if receiving_process_instance_id is not None:
-            available_receive_messages_query = available_receive_messages_query.filter_by(
-                process_instance_id=receiving_process_instance_id
+            available_receive_messages_query = available_receive_messages_query.filter(
+                MessageInstanceModel.process_instance_id == receiving_process_instance_id
             )
         available_receive_messages: list[MessageInstanceModel] = available_receive_messages_query.all()
 
         receiving_process_instance: ProcessInstanceModel | None = None
         message_instance_receive: MessageInstanceModel | None = None
 
+        # One engine and one evaluation per retrieval expression for this send, however many receivers it is
+        # compared against: the expressions read only the send's payload.
+        expression_engine = CustomBpmnScriptEngine()
+        retrieval_results: dict[str, Any] = {}
         try:
-            for message_instance_receive in available_receive_messages:
-                if not message_instance_receive.correlates(message_instance_send, CustomBpmnScriptEngine()):
-                    continue
-
+            # Match every candidate before taking any lock. Taking a lock commits, and a commit expires all
+            # loaded receivers, so comparing the rest afterwards would reload them one query at a time.
+            correlating_receive_messages = [
+                candidate
+                for candidate in available_receive_messages
+                if candidate.correlates(message_instance_send, expression_engine, retrieval_results=retrieval_results)
+            ]
+            for message_instance_receive in correlating_receive_messages:
                 receiving_process_instance = cls.get_process_instance_for_message_instance(message_instance_receive)
 
                 try:
@@ -1202,6 +1231,10 @@ class MessageService:
                 claim_message_instance=False,
                 instrumentation=instrumentation,
                 sweep_expired_messages=False,
+                # A send with no TTL is rejected right below if nothing takes it. Requeueing it first would
+                # let the scheduled correlation job claim it in between: the rejection would then miss, and
+                # the job would requeue it, leaving a send that is retried every few seconds and never expires.
+                requeue_unmatched=ttl > 0,
             )
             if receiver_message is None:
                 if message_instance.status == MessageStatuses.not_accepted.value:
@@ -1220,7 +1253,9 @@ class MessageService:
                     return message_instance
                 message_not_accepted = cls._message_not_accepted_message(modified_message_name)
                 with instrumentation.phase("mark_send_message_not_accepted"):
-                    marked_not_accepted = cls._mark_send_message_not_accepted(message_instance, message_not_accepted)
+                    marked_not_accepted = cls._mark_send_message_not_accepted(
+                        message_instance, message_not_accepted, from_status=MessageStatuses.running.value
+                    )
                 if not marked_not_accepted:
                     instrumentation.finish("idempotent_replay", message_instance_id=message_instance.id)
                     return message_instance

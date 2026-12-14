@@ -78,7 +78,12 @@ class MessageInstanceModel(SpiffworkflowBaseDBModel):
         process_group_identifier = "/".join(message_name_array)
         return (message_name, process_group_identifier)
 
-    def correlates(self, other: Any, expression_engine: PythonScriptEngine) -> bool:
+    def correlates(
+        self,
+        other: Any,
+        expression_engine: PythonScriptEngine,
+        retrieval_results: dict[str, Any] | None = None,
+    ) -> bool:
         """Returns true if the this Message correlates with the given message.
 
         This must be a 'receive' message, and the other must be a 'send' or vice/versa.
@@ -86,10 +91,13 @@ class MessageInstanceModel(SpiffworkflowBaseDBModel):
         we check through this messages correlation properties and use the retrieval expressions
         to extract the correlation keys from the send's payload, and verify that these
         match up with correlation keys on this message.
+
+        Pass the same retrieval_results dict when comparing one send against many receivers: each
+        retrieval expression depends only on the send's payload, so it is evaluated once and reused.
         """
         if self.is_send() and other.is_receive():
             # Flip the call.
-            return other.correlates(self, expression_engine)  # type: ignore
+            return other.correlates(self, expression_engine, retrieval_results)  # type: ignore
 
         if self.name != other.name:
             return False
@@ -111,7 +119,7 @@ class MessageInstanceModel(SpiffworkflowBaseDBModel):
 
         # Loop over the receives' correlation keys - if any of the keys fully match, then we match.
         for expected_values in self.correlation_keys.values():
-            if self.payload_matches_expected_values(other.payload, expected_values, expression_engine):
+            if self.payload_matches_expected_values(other.payload, expected_values, expression_engine, retrieval_results):
                 return True
         return False
 
@@ -126,6 +134,7 @@ class MessageInstanceModel(SpiffworkflowBaseDBModel):
         payload: dict,
         expected_values: dict,
         expression_engine: PythonScriptEngine,
+        retrieval_results: dict[str, Any] | None = None,
     ) -> bool:
         """Compares the payload of a 'send' message against a single correlation key's expected values."""
         checked_rule_count = 0
@@ -133,18 +142,9 @@ class MessageInstanceModel(SpiffworkflowBaseDBModel):
             expected_value = expected_values.get(correlation_key.name, None)
             if expected_value is None:  # This key is not required for this instance to match.
                 continue
-            try:
-                result = expression_engine.environment.evaluate(correlation_key.retrieval_expression, payload)
-            except Exception as e:
-                # the failure of a payload evaluation may not mean that matches for these
-                # message instances can't happen with other messages.  So don't error up.
-                current_app.logger.warning(
-                    "Error evaluating correlation key when comparing send and receive messages. "
-                    + f"Mesage name: '{self.name}'. Receive mesage id: '{self.id}'. "
-                    + f"Expression {correlation_key.retrieval_expression} failed with the error: "
-                    + str(e)
-                )
-                return False
+            result = self._evaluate_retrieval_expression(
+                correlation_key.retrieval_expression, payload, expression_engine, retrieval_results
+            )
             if result != expected_value:
                 return False
             checked_rule_count += 1
@@ -155,6 +155,32 @@ class MessageInstanceModel(SpiffworkflowBaseDBModel):
         # having checked anything, any send with the right name would "fully match" via such an
         # unrelated key and be delivered to an arbitrary process instance.
         return checked_rule_count > 0
+
+    def _evaluate_retrieval_expression(
+        self,
+        retrieval_expression: str,
+        payload: dict,
+        expression_engine: PythonScriptEngine,
+        retrieval_results: dict[str, Any] | None,
+    ) -> Any:
+        if retrieval_results is not None and retrieval_expression in retrieval_results:
+            return retrieval_results[retrieval_expression]
+        try:
+            result = expression_engine.environment.evaluate(retrieval_expression, payload)
+        except Exception as e:
+            # the failure of a payload evaluation may not mean that matches for these
+            # message instances can't happen with other messages.  So don't error up.
+            current_app.logger.warning(
+                "Error evaluating correlation key when comparing send and receive messages. "
+                + f"Mesage name: '{self.name}'. Receive mesage id: '{self.id}'. "
+                + f"Expression {retrieval_expression} failed with the error: "
+                + str(e)
+            )
+            # None never equals an expected value: expected values of None are skipped above.
+            result = None
+        if retrieval_results is not None:
+            retrieval_results[retrieval_expression] = result
+        return result
 
 
 # This runs for ALL db flushes for ANY model, not just this one even if it's in the MessageInstanceModel class

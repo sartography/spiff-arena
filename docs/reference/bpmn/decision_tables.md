@@ -27,34 +27,22 @@ Common hit policies include "First," "Unique," "Priority," "Any," and "Collect."
 
 ## Hit Policy
 
-The execution profile of the BPMN Business Rule Task determines which hit policies and expression languages it can use.
+**Unique:** Only one rule can match the given inputs.
+If multiple rules match, it results in an error or an undefined outcome.
+This policy ensures that only one result is produced.
 
-| Task profile | Expressions | Hit policies |
-| --- | --- | --- |
-| Legacy (the default) | Python | UNIQUE takes the first matching row. COLLECT gathers matches without aggregation. |
-| Standards (requires an approved binding) | A bounded subset of FEEL and explicitly declared B-FEEL | FIRST, UNIQUE, PRIORITY, ANY, RULE ORDER, OUTPUT ORDER and COLLECT. A single-output COLLECT table can use SUM, COUNT, MIN or MAX. |
+**First:** The first rule that matches the inputs is selected, and its corresponding output is returned.
+Other matching rules are ignored.
+This policy is useful when you want to prioritize the order of rules.
 
-In the standards profile, FIRST returns the first matching row in table order. UNIQUE reports an error if several rows match and preserves the previous workflow output.
-
-### Choose the expression language
-
-Existing Arena tasks use the legacy profile. To run a standards decision, the host must supply a reviewer-approved binding. Each binding records the BPMN process and task IDs, the DMN decision ID, the workflow output path, the reviewed DMN XML and its SHA-256 digest. A new run checks the binding. A resumed workflow uses its saved definition and profile.
-
-In an application that uses the shared runner, load the records from reviewer-managed settings. Create `DmnApprovals(records)` and pass it as `dmn_approvals` to both `specs_from_xml` and the first `advance_workflow` call. The [runner README](https://github.com/sartography/spiff-arena/blob/main/spiff-arena-common/README.md) shows the Python calls. On Arena builds that expose `SPIFFWORKFLOW_BACKEND_DMN_APPROVALS_PATH`, the operator sets it to a JSON file outside the process model directory. Each process model ID in the file maps to its list of approved bindings.
-
-FEEL (Friendly Enough Expression Language) is the default for standards decisions. A model can declare B-FEEL with `expressionLanguage="https://www.omg.org/spec/DMN/20240513/B-FEEL/"`. A supported expression, including a table output entry, can override the model’s dialect. For example, `not(null)` returns `null` in FEEL and `false` in B-FEEL. Python expressions belong in legacy tables.
-
-For timestamps, use a local clock value, UTC, or a numeric UTC offset. SpiffWorkflow `3.2.1a1797006319` returns `null` for a FEEL timestamp with a regional zone name. The equality test below returns `"other"`.
-
-```text
-if @"2024-06-01T12:00:00@Europe/Paris" = @"2024-06-01T10:00:00Z" then "same" else "other"
-```
-
-Replacing the first literal with `@"2024-06-01T12:00:00+02:00"` makes the instants equal and returns `"same"`. Check the expected branch before approving a rule that uses timestamps.
+**Collect:** All rules that match the inputs are selected, and the outputs from those rules are collected and returned as a list or a collection.
+This policy allows for gathering multiple results.
 
 ## Python Expressions in SpiffWorkflow DMN Tables
 
-This section describes the Python syntax used by legacy tables.
+SpiffWorkflow supports DMN tables for modeling rule-based decisions. Unlike most DMN engines that rely on FEEL (Friendly Enough Expression Language), **SpiffWorkflow exclusively uses Python syntax** for all expressions inside DMN tables. 
+
+This section provides a comprehensive guide on how to write and structure valid Python expressions for decision logic.
 
 ### Basic Python Expression Patterns
 
@@ -166,12 +154,30 @@ Stick to **Python list and logic** patterns and use **short, atomic rules** and 
 Finally, Keep your **expression formatting clean** (indentation, spacing) even within strings.
 
 ## Using Numeric Ranges in DMN Tables for BPMN Workflows
+In BPMN workflows that utilize DMN tables to make decisions based on numerical data, it is crucial to use the correct syntax for specifying numeric ranges. 
 
-To include both endpoints of a range from 7 through 10, use `7 <= ? <= 10` in a legacy input cell or `[7..10]` in a standards input cell.
+The recommended syntax for defining numeric ranges in a DMN table is shown in the example. It is straightforward and ensures that the DMN engine evaluates the conditions correctly without errors.
+
+If specifying a numeric range for a decision, use the proper DMN format:
+  - Incorrect Format: [0..5]
+  - Correct Format: <=5
+
+Expression for Range:
+- For values from 7 to 10 inclusive: 7 <= ? <= 10
+- For values from 10 to 12 inclusive: 10 <= ? <= 12
+
+These expressions set up the conditions in a way that the DMN engine can clearly understand and process, ensuring that the workflow behaves as expected based on the input values.
 
 ## Example: Calculating Sandwich Cost Using a DMN Table
 
-This example uses an approved standards decision. Each matching ingredient contributes an amount to the sandwich price. A single numeric output lets COLLECT SUM add the matching amounts.
+DMN (Decision Model and Notation) tables in SpiffWorkflow are ideal for modeling rule-based decisions like pricing, approvals, and conditional flows. In this example, we’ll walk through creating a **sandwich cost calculator** using a DMN table, where different ingredients contribute to the total cost.
+
+You want to calculate the **total cost** of a sandwich based on:
+- Whether it has cheese
+- The type of bread
+- The selected meat
+
+Each component adds a specific amount to the total cost. The table should allow multiple matches and sum up all the applicable values.
 
 ### Step 1: Create a New DMN File
 Navigate to your process model in SpiffWorkflow. Click on **Add File** > **New DMN File**. Open the file to begin editing the decision table.
@@ -189,17 +195,40 @@ Your decision table should have the following input columns:
 Add a single output column:
 - **cost_components** (`number`)
 
-In the standards table, enter `true` for the cheese rule and `"chicken", "turkey"` for the meat rule. The comma separates two FEEL alternatives in one input cell. Enter `-` in cells where any value may match. Save the DMN file and give the reviewer its exact XML, the sandwich task and decision IDs, and the output path. Have the operator load the approved binding as described in [Choose the expression language](#choose-the-expression-language), then start a new workflow.
+While using the editor, many users may enter **“OR”-style logic** like this:
+
+```
+"chicken", "turkey"
+```
+or
+```
+"chicken" | "turkey"
+```
+![](/images/DMN_example.png)
+
+These seem intuitive but **result in syntax errors**, as seen in the screenshot. Even when selected using the UI’s dropdown, the editor does **not recognize these as valid expressions**, and the process will fail to match the expected inputs during runtime.
+
+To correctly express that a value can match one of several options, use the Python `in` expression with a list:
+
+```python
+ in ["chicken", "turkey"]
+```
+
+```{admonition} Important
+:class: info
+
+You must include a **space before the `in` keyword**. If you write `in[...]` without a space, the parser will throw a syntax error.
+```
 
 ### Step 4: Evaluate the Table
 
 Let’s say the sandwich has:
-- Cheese: `true`
+- Cheese: `True`
 - Bread: `"multigrain"`
 - Meat: `"turkey"`
 
 The rules that will match are:
-- Row 1 (cheese = true): `+1.0`
+- Row 1 (cheese = True): `+1.0`
 - Row 2 (meat in chicken or turkey): `+2.0`
 - Row 7 (bread = multigrain): `+0.33`
 
