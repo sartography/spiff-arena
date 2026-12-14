@@ -38,9 +38,33 @@ This policy is useful when you want to prioritize the order of rules.
 **Collect:** All rules that match the inputs are selected, and the outputs from those rules are collected and returned as a list or a collection.
 This policy allows for gathering multiple results.
 
+## Use FEEL Instead of Python
+
+By default, SpiffWorkflow evaluates DMN cells as Python (see the next section).
+To use standard FEEL instead, set `expressionLanguage` on the file's `definitions` element:
+
+```xml
+<definitions xmlns="https://www.omg.org/spec/DMN/20191111/MODEL/" id="policy" name="Policy" namespace="urn:policy"
+             expressionLanguage="https://www.omg.org/spec/DMN/20191111/FEEL/">
+```
+
+Use the FEEL URI for the file's DMN version (`20191111`, `20211108`, `20230324` or `20240513`), or `https://www.omg.org/spec/DMN/20240513/B-FEEL/` for B-FEEL.
+Every decision in the file then runs on SpiffWorkflow's standards engine, which supports FEEL and all DMN hit policies.
+A file without this declaration, or with any other value, keeps the Python behavior.
+
+A FEEL decision writes its whole result to one task data key: the decision id, unless the Business Rule Task sets another key with `<spiffworkflow:resultVariable>my_key</spiffworkflow:resultVariable>` in its extension elements.
+A key starts with a letter and has only letters, digits and underscores.
+A Python decision instead writes each output column to the key named after it.
+
+FEEL files cannot import other DMN models yet.
+An instance that has already started keeps the decision and engine it started with, even if the file changes.
+
+To move one task to FEEL while others keep the Python version, copy the file, declare FEEL in the copy, and point the task at it with a file-qualified reference such as `policy_feel.dmn#score`.
+Because the decision id is then in both files, the other tasks must also qualify it, for example `policy.dmn#score`.
+
 ## Python Expressions in SpiffWorkflow DMN Tables
 
-SpiffWorkflow supports DMN tables for modeling rule-based decisions. Unlike most DMN engines that rely on FEEL (Friendly Enough Expression Language), **SpiffWorkflow exclusively uses Python syntax** for all expressions inside DMN tables. 
+SpiffWorkflow supports DMN tables for modeling rule-based decisions. Unlike most DMN engines, which rely on FEEL (Friendly Enough Expression Language), **SpiffWorkflow uses Python syntax** for the expressions inside DMN tables, unless the file declares FEEL as described above.
 
 This section provides a comprehensive guide on how to write and structure valid Python expressions for decision logic.
 

@@ -53,22 +53,6 @@ For trusted Python initialization code, see
 operational instructions for individual extensions belong with their packages
 in the process-model repository.
 
-### Select a DMN execution profile
-
-Arena runs Business Rule Tasks with the legacy profile by default. To start a task with the standards profile, mount a reviewer-managed JSON file outside the process model directory and set `SPIFFWORKFLOW_BACKEND_DMN_APPROVALS_PATH` to its path on the API, scheduler and worker. Arena reads the file each time it starts an instance, so edits need no restart. If the file is missing or invalid, no instance starts.
-
-The file is a JSON object keyed by process model identifier, such as `finance/invoices`. Each value lists one model's approvals, including those for tasks in the processes it calls. Only the started model's approvals apply, so a called model's own approvals are ignored. Each approval has:
-
-- `process`: the id of the process or subprocess that directly contains the task
-- `task`: the Business Rule Task id
-- `decision`: the task's decision reference, exactly as written in the task (for example, `score` or `policy.dmn#score`)
-- `xml`: the exact DMN text, and `sha256`: its UTF-8 SHA-256 digest
-- `output_path`: the workflow data keys for the result (for example, `["score"]`)
-- `result_format` (optional): `json` (the default) or `typed`
-- `catalog` (optional, when the DMN imports other models): maps each imported namespace to `file`, `version` and `approvedSha256` (the file's SHA-256 digest). `file` is the file name for a file in the started model, or its path under the process model directory for another model's file, such as `shared/rates/rates.dmn`.
-
-Each new run checks approvals against the current files, so after editing an approved decision, update its approval before starting another run. Instances already running keep the decision revision and profile they started with, even if the files or approvals change.
-
 ### Sentry
 
 Set `SPIFFWORKFLOW_BACKEND_SENTRY_DSN` to send backend errors to Sentry. Without a DSN, Sentry is not initialized.
