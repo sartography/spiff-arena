@@ -16,26 +16,26 @@ from spiffworkflow_backend.data_stores import register_data_store_classes
 from spiffworkflow_backend.services.custom_service_task import CustomServiceTask
 from spiffworkflow_backend.specs.start_event import StartEvent
 
-# A DMN file runs on the standards engine, in FEEL or B-FEEL, when its definitions element declares one of these
+# A DMN file runs on the FEEL engine, in FEEL or B-FEEL, when its definitions element declares one of these
 # values: a DMN FEEL URI, the B-FEEL URI, or the bare name FEEL as Camunda writes it. A file that declares python,
-# or has no declaration, keeps the legacy engine, which evaluates its cells as Python. The DMN standard treats an
+# or has no declaration, keeps the Python engine, which evaluates its cells as Python. The DMN standard treats an
 # undeclared file as FEEL, but existing Arena models rely on Python, so only an explicit declaration opts in. Any
 # other value is an error, so a near miss such as a FEEL URI without its trailing slash never runs as Python.
-STANDARDS_EXPRESSION_LANGUAGES = {
+FEEL_EXPRESSION_LANGUAGES = {
     *(f"https://www.omg.org/spec/DMN/{date}/FEEL/" for date in ("20191111", "20211108", "20230324", "20240513")),
     BFEEL_URI,
     "FEEL",
     "feel",
 }
-# An explicit choice of the legacy engine, the same as leaving the attribute out.
-LEGACY_EXPRESSION_LANGUAGE = "python"
+# An explicit choice of the Python engine, the same as leaving the attribute out.
+PYTHON_EXPRESSION_LANGUAGE = "python"
 
 
-def declares_standards_language(model: Any) -> bool:
+def declares_feel_language(model: Any) -> bool:
     language = model.node.get("expressionLanguage")
-    if language is None or language == LEGACY_EXPRESSION_LANGUAGE:
+    if language is None or language == PYTHON_EXPRESSION_LANGUAGE:
         return False
-    if language in STANDARDS_EXPRESSION_LANGUAGES:
+    if language in FEEL_EXPRESSION_LANGUAGES:
         return True
     if language.lower() == "b-feel":
         # B-FEEL has only its DMN 1.6 URI.
@@ -69,13 +69,13 @@ def check_python_hit_policy(table: Any, node: etree._Element) -> None:
     )
 
 
-class StandardsAdHocParser(AdHocParser):  # type: ignore
+class FeelAdHocParser(AdHocParser):  # type: ignore
     def add_tasks(self) -> None:
         super().add_tasks()
         # SpiffWorkflow's ad hoc scan checks only PARSER_CLASSES, so it skips businessRuleTasks without an incoming
-        # flow. Add back the ones that run on the standards engine; legacy ones are still skipped.
+        # flow. Add back the ones that run on the FEEL engine; Python ones are still skipped.
         for node in self.xpath("./bpmn:businessRuleTask[not(bpmn:incoming)]"):
-            if self.parser.standards_model(BusinessRuleTaskParser.get_decision_ref(node)) is not None:
+            if self.parser.feel_model(BusinessRuleTaskParser.get_decision_ref(node)) is not None:
                 self.parse_node(node)
 
 
@@ -86,30 +86,30 @@ class MyCustomParser(SpiffBpmnParser):  # type: ignore
     OVERRIDE_PARSER_CLASSES.update({full_tag("serviceTask"): (ServiceTaskParser, CustomServiceTask)})
 
     StartEvent.register_parser_class(OVERRIDE_PARSER_CLASSES)
-    AD_HOC_PARSER_CLASS = StandardsAdHocParser
+    AD_HOC_PARSER_CLASS = FeelAdHocParser
 
     DATA_STORE_CLASSES: dict[str, Any] = {}
 
     register_data_store_classes(DATA_STORE_CLASSES)
 
-    def standards_model(self, decision_ref: str | None) -> Any | None:
-        """Return the DMN model that decision_ref names, if that model declares a standards expression language."""
+    def feel_model(self, decision_ref: str | None) -> Any | None:
+        """Return the DMN model that decision_ref names, if that model declares FEEL or B-FEEL."""
         try:
             model = self.get_dmn_model(decision_ref)
         except ValidationException:
-            # Not found, or found in several files. The legacy lookup then reports the error, or for duplicate
-            # decisions uses the last file added, which must not be a standards file evaluated as Python.
+            # Not found, or found in several files. The Python engine's lookup then reports the error, or for duplicate
+            # decisions uses the last file added, which must not be a FEEL file evaluated as Python.
             key = (decision_ref or "").rpartition("#")[2]
             if any(
-                (key in model.decisions or key in model.services) and declares_standards_language(model)
+                (key in model.decisions or key in model.services) and declares_feel_language(model)
                 for model in self._dmn_models.values()
             ):
                 raise
             return None
-        return model if declares_standards_language(model) else None
+        return model if declares_feel_language(model) else None
 
     def get_engine(self, decision_ref: str, node: etree._Element) -> Any:
-        model = self.standards_model(decision_ref)
+        model = self.feel_model(decision_ref)
         if model is None:
             engine = super().get_engine(decision_ref, node)
             check_python_hit_policy(engine.decision_table, node)

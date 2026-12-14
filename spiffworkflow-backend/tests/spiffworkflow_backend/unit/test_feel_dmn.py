@@ -6,7 +6,7 @@ from typing import Any
 import pytest
 from flask import Flask
 from SpiffWorkflow.bpmn.workflow import BpmnWorkflow  # type: ignore
-from SpiffWorkflow.dmn.engine.standards import StandardsDecision  # type: ignore
+from SpiffWorkflow.dmn.engine.standards import StandardsDecision as FeelDecision  # type: ignore
 from SpiffWorkflow.util.task import TaskState  # type: ignore
 
 from spiffworkflow_backend.exceptions.api_error import ApiError
@@ -23,7 +23,7 @@ BFEEL = "https://www.omg.org/spec/DMN/20240513/B-FEEL/"
 
 
 def policy_dmn(language: str | None = FEEL, decision_id: str = "score", namespace: str = "urn:policy", extra: str = "") -> str:
-    """A decision table whose one output is named points, so legacy and standards results land under different keys."""
+    """A decision table whose one output is named points, so Python and FEEL results land under different keys."""
     declared = f' expressionLanguage="{language}"' if language is not None else ""
     return (
         '<?xml version="1.0" encoding="UTF-8"?>\n'
@@ -71,7 +71,7 @@ def run(spec: Any, subprocesses: Any) -> dict:
 
 
 @pytest.mark.parametrize(
-    ("language", "standards"),
+    ("language", "feel"),
     [
         (FEEL, True),
         ("https://www.omg.org/spec/DMN/20240513/FEEL/", True),
@@ -83,16 +83,16 @@ def run(spec: Any, subprocesses: Any) -> dict:
     ],
     ids=["feel-uri", "dmn-1-6-feel-uri", "b-feel-uri", "bare-feel", "bare-lowercase-feel", "undeclared", "python"],
 )
-def test_declared_feel_or_b_feel_file_runs_on_the_standards_engine(language: str | None, standards: bool) -> None:
+def test_declared_feel_or_b_feel_file_runs_on_the_feel_engine(language: str | None, feel: bool) -> None:
     spec, subprocesses = compile_model(
         ("policy.bpmn", "bpmn", process_bpmn(("rule", rule_task("rule")))),
         ("policy.dmn", "dmn", policy_dmn(language).encode()),
     )
     engine = spec.task_specs["rule"].dmnEngine
-    assert isinstance(engine, StandardsDecision) == standards
+    assert isinstance(engine, FeelDecision) == feel
     data = run(spec, subprocesses)
-    # The standards engine writes under the decision id; legacy merges each output name.
-    assert data == ({"score": 2} if standards else {"points": 2})
+    # The FEEL engine writes under the decision id; the Python engine merges each output name.
+    assert data == ({"score": 2} if feel else {"points": 2})
 
 
 @pytest.mark.parametrize(
@@ -149,7 +149,7 @@ def test_unusable_result_key_is_a_validation_error(decision_id: str, result_vari
     assert ("Set spiffworkflow:resultVariable" in raised.value.message) == (result_variable is None)
 
 
-def test_standards_file_with_imports_is_rejected() -> None:
+def test_feel_file_with_imports_is_rejected() -> None:
     namespace = "https://www.omg.org/spec/DMN/20191111/MODEL/"
     imported = f'<import name="Rates" namespace="urn:rates" importType="{namespace}"/>'
     with pytest.raises(ApiError, match="cannot import other models yet"):
@@ -159,7 +159,7 @@ def test_standards_file_with_imports_is_rejected() -> None:
         )
 
 
-def test_a_standards_copy_of_a_decision_needs_qualified_references() -> None:
+def test_a_feel_copy_of_a_decision_needs_qualified_references() -> None:
     files = [
         ("policy.dmn", "dmn", policy_dmn(None).encode()),
         ("policy_feel.dmn", "dmn", policy_dmn(namespace="urn:policy-feel").encode()),
@@ -169,21 +169,21 @@ def test_a_standards_copy_of_a_decision_needs_qualified_references() -> None:
 
     bpmn = process_bpmn(("old", rule_task("old", "policy.dmn#score")), ("new", rule_task("new", "policy_feel.dmn#score")))
     spec, subprocesses = compile_model(("policy.bpmn", "bpmn", bpmn), *files)
-    assert not isinstance(spec.task_specs["old"].dmnEngine, StandardsDecision)
-    assert isinstance(spec.task_specs["new"].dmnEngine, StandardsDecision)
+    assert not isinstance(spec.task_specs["old"].dmnEngine, FeelDecision)
+    assert isinstance(spec.task_specs["new"].dmnEngine, FeelDecision)
     assert run(spec, subprocesses) == {"points": 2, "score": 2}
 
 
-def test_standards_task_in_ad_hoc_subprocess() -> None:
+def test_feel_task_in_ad_hoc_subprocess() -> None:
     adhoc = f'<adHocSubProcess id="adhoc">{rule_task("rule")}</adHocSubProcess>'
     _, subprocesses = compile_model(
         ("policy.bpmn", "bpmn", process_bpmn(("adhoc", adhoc))),
         ("policy.dmn", "dmn", policy_dmn().encode()),
     )
-    assert isinstance(subprocesses["adhoc"].task_specs["rule"].dmnEngine, StandardsDecision)
+    assert isinstance(subprocesses["adhoc"].task_specs["rule"].dmnEngine, FeelDecision)
 
 
-def test_model_tester_runs_a_standards_file(app: Flask, tmp_path: Path) -> None:
+def test_model_tester_runs_a_feel_file(app: Flask, tmp_path: Path) -> None:
     model = tmp_path / "finance"
     model.mkdir()
     (model / "policy.bpmn").write_bytes(process_bpmn(("rule", rule_task("rule"))))
@@ -194,17 +194,17 @@ def test_model_tester_runs_a_standards_file(app: Flask, tmp_path: Path) -> None:
     assert len(runner.passing_tests()) == 1, runner.failing_tests_formatted()
 
 
-class TestSavedStandardsDecision(BaseTest):
+class TestSavedFeelDecision(BaseTest):
     def test_paused_instance_keeps_its_decision_after_the_file_changes(
         self, app: Flask, with_db_and_bpmn_file_cleanup: None
     ) -> None:
-        process_model = load_test_spec("test_group/standards_dmn", process_model_source_directory="standards_dmn")
+        process_model = load_test_spec("test_group/feel_dmn", process_model_source_directory="feel_dmn")
         paused = self.create_process_instance_from_process_model(process_model)
         ProcessInstanceRuntime(paused).do_engine_steps(save=True)
 
-        # Make the file legacy and change its result while the instance waits at the manual task.
-        legacy = SpecFileService.get_data(process_model, "policy.dmn").replace(f' expressionLanguage="{FEEL}"'.encode(), b"")
-        SpecFileService.update_file(process_model, "policy.dmn", legacy.replace(b">2<", b">3<"))
+        # Make the file Python and change its result while the instance waits at the manual task.
+        python_dmn = SpecFileService.get_data(process_model, "policy.dmn").replace(f' expressionLanguage="{FEEL}"'.encode(), b"")
+        SpecFileService.update_file(process_model, "policy.dmn", python_dmn.replace(b">2<", b">3<"))
 
         runtime = ProcessInstanceRuntime(paused)
         self.complete_next_manual_task(runtime)
