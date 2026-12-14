@@ -38,9 +38,13 @@ In the standards profile, FIRST returns the first matching row in table order. U
 
 ### Choose the expression language
 
-Existing Arena tasks use the legacy profile. On builds that support `SPIFFWORKFLOW_BACKEND_DMN_APPROVALS_PATH`, an operator can configure a standards binding for an exact model revision, task, decision and output path. The new run checks that binding. A resumed workflow uses its saved definition and profile.
+Existing Arena tasks use the legacy profile. To run a standards decision, the host must supply a reviewer-approved binding. Each binding records the BPMN process and task IDs, the DMN decision ID, the workflow output path, the reviewed DMN XML and its SHA-256 digest. A new run checks the binding. A resumed workflow uses its saved definition and profile.
+
+In an application that uses the shared runner, load the records from reviewer-managed settings. Create `DmnApprovals(records)` and pass it as `dmn_approvals` to both `specs_from_xml` and the first `advance_workflow` call. The [runner README](https://github.com/sartography/spiff-arena/blob/main/spiff-arena-common/README.md) shows the Python calls. On Arena builds that expose `SPIFFWORKFLOW_BACKEND_DMN_APPROVALS_PATH`, the operator sets it to a JSON file outside the process model directory. Each process model ID in the file maps to its list of approved bindings.
 
 FEEL (Friendly Enough Expression Language) is the default for standards decisions. A model can declare B-FEEL with `expressionLanguage="https://www.omg.org/spec/DMN/20240513/B-FEEL/"`. A supported expression, including a table output entry, can override the model’s dialect. For example, `not(null)` returns `null` in FEEL and `false` in B-FEEL. Python expressions belong in legacy tables.
+
+For timestamps, use a local clock value, UTC, or a numeric UTC offset. SpiffWorkflow `3.2.1a1797006319` returns `null` for the FEEL literal `@"2024-06-01T12:00:00@Europe/Paris"`. Comparing it to `@"2024-06-01T10:00:00Z"` in an `if` condition takes the `else` branch. For that instant, `@"2024-06-01T12:00:00+02:00"` compares equal to the UTC value. Check the expected branch before approving a rule that uses timestamps.
 
 ## Python Expressions in SpiffWorkflow DMN Tables
 
@@ -179,7 +183,7 @@ Your decision table should have the following input columns:
 Add a single output column:
 - **cost_components** (`number`)
 
-In the standards table, enter `true` for the cheese rule and `"chicken", "turkey"` for the meat rule. The comma separates two FEEL alternatives in one input cell. Enter `-` in cells where any value may match. Save the model and approve its binding before starting a new workflow.
+In the standards table, enter `true` for the cheese rule and `"chicken", "turkey"` for the meat rule. The comma separates two FEEL alternatives in one input cell. Enter `-` in cells where any value may match. Save the DMN file and give the reviewer its exact XML, the sandwich task and decision IDs, and the output path. Have the operator load the approved binding as described in [Choose the expression language](#choose-the-expression-language), then start a new workflow.
 
 ### Step 4: Evaluate the Table
 
