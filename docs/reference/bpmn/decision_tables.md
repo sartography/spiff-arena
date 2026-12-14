@@ -44,7 +44,13 @@ In an application that uses the shared runner, load the records from reviewer-ma
 
 FEEL (Friendly Enough Expression Language) is the default for standards decisions. A model can declare B-FEEL with `expressionLanguage="https://www.omg.org/spec/DMN/20240513/B-FEEL/"`. A supported expression, including a table output entry, can override the model’s dialect. For example, `not(null)` returns `null` in FEEL and `false` in B-FEEL. Python expressions belong in legacy tables.
 
-For timestamps, use a local clock value, UTC, or a numeric UTC offset. SpiffWorkflow `3.2.1a1797006319` returns `null` for the FEEL literal `@"2024-06-01T12:00:00@Europe/Paris"`. Comparing it to `@"2024-06-01T10:00:00Z"` in an `if` condition takes the `else` branch. For that instant, `@"2024-06-01T12:00:00+02:00"` compares equal to the UTC value. Check the expected branch before approving a rule that uses timestamps.
+For timestamps, use a local clock value, UTC, or a numeric UTC offset. SpiffWorkflow `3.2.1a1797006319` returns `null` for a FEEL timestamp with a regional zone name. The equality test below returns `"other"`.
+
+```text
+if @"2024-06-01T12:00:00@Europe/Paris" = @"2024-06-01T10:00:00Z" then "same" else "other"
+```
+
+Replacing the first literal with `@"2024-06-01T12:00:00+02:00"` makes the instants equal and returns `"same"`. Check the expected branch before approving a rule that uses timestamps.
 
 ## Python Expressions in SpiffWorkflow DMN Tables
 
