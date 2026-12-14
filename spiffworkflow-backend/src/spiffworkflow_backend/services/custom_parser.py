@@ -7,10 +7,12 @@ from lxml import etree  # type: ignore
 from spiff_arena_common.dmn import DmnApprovals
 from SpiffWorkflow.bpmn.parser.BpmnParser import full_tag  # type: ignore
 from SpiffWorkflow.bpmn.parser.ProcessParser import AdHocParser  # type: ignore
+from SpiffWorkflow.bpmn.parser.ValidationException import ValidationException  # type: ignore
 from SpiffWorkflow.spiff.parser.process import SpiffBpmnParser  # type: ignore
 from SpiffWorkflow.spiff.parser.task_spec import ServiceTaskParser  # type: ignore
 
 from spiffworkflow_backend.data_stores import register_data_store_classes
+from spiffworkflow_backend.exceptions.api_error import ApiError
 from spiffworkflow_backend.services.custom_service_task import CustomServiceTask
 from spiffworkflow_backend.specs.start_event import StartEvent
 
@@ -20,7 +22,8 @@ class ReviewedAdHocParser(AdHocParser):  # type: ignore
         super().add_tasks()
         approvals = self.parser.dmn_approvals
         if approvals is not None:
-            # The engine's ad hoc entry scan omits tasks registered by parser overrides.
+            # SpiffWorkflow's ad hoc scan checks only PARSER_CLASSES, so it drops every businessRuleTask
+            # without an incoming flow. Add back the approved ones; unapproved ones are still dropped.
             for node in self.xpath("./bpmn:businessRuleTask[not(bpmn:incoming)]"):
                 if (self.bpmn_id, node.get("id")) in approvals.bindings:
                     self.parse_node(node)
@@ -43,19 +46,30 @@ class MyCustomParser(SpiffBpmnParser):  # type: ignore
 
     def load_dmn_approvals(self, model_id: str) -> None:
         self.dmn_approvals = None
-        if not current_app:
+        path = current_app.config.get("SPIFFWORKFLOW_BACKEND_DMN_APPROVALS_PATH") if current_app else None
+        if not path:
             return
-        path = current_app.config.get("SPIFFWORKFLOW_BACKEND_DMN_APPROVALS_PATH")
-        if path:
+        # Until the file is read, Arena cannot tell which models it approves, so a bad file stops every start.
+        try:
             approval_file = Path(path).resolve()
             model_root = current_app.config.get("SPIFFWORKFLOW_BACKEND_BPMN_SPEC_ABSOLUTE_DIR")
             if model_root and approval_file.is_relative_to(Path(model_root).resolve()):
-                raise ValueError("The DMN approvals file must be outside the process model directory")
-            records = json.loads(approval_file.read_text(encoding="utf-8")).get(model_id, [])
+                raise ValueError("it must be outside the process model directory")
+            approvals = json.loads(approval_file.read_text(encoding="utf-8"))
+            if not isinstance(approvals, dict):
+                raise ValueError("it must be a JSON object keyed by process model identifier")
+            records = approvals.get(model_id, [])
             if not isinstance(records, list):
-                raise ValueError(f"DMN approvals for {model_id} must be a list")
+                raise ValueError(f"the approvals for {model_id} must be a list")
             if records:
                 self.dmn_approvals = DmnApprovals(records)  # type: ignore[no-untyped-call]
+        except (OSError, KeyError, TypeError, ValueError) as exception:
+            reason = f"an approval is missing {exception}" if isinstance(exception, KeyError) else str(exception)
+            raise ApiError(
+                error_code="invalid_dmn_approvals",
+                message=f"Cannot use the DMN approvals file {path}: {reason}",
+                status_code=500,
+            ) from exception
 
     def add_sibling_dmn_files(self, bpmn_file: str, model_directory: Path | None = None) -> None:
         directory = Path(bpmn_file).parent
@@ -63,9 +77,19 @@ class MyCustomParser(SpiffBpmnParser):  # type: ignore
             self.add_dmn_files_by_glob(str(directory / "*.dmn"))
             return
         for path in directory.glob("*.dmn"):
-            # Arena names files within the source model by basename and repository dependencies by full path.
-            filename = path.name if directory == model_directory else str(path)
+            # Name a file of the started model by its basename, like the files Arena passes in, and a file of another
+            # model by its path under the process model root, so approvals do not depend on where models are mounted.
+            filename = path.name if directory == model_directory else self._path_under_model_root(path)
             self.add_dmn_str(path.read_bytes(), filename=filename, import_namespaces=self.dmn_approvals.import_namespaces)
+
+    @staticmethod
+    def _path_under_model_root(path: Path) -> str:
+        model_root = current_app.config.get("SPIFFWORKFLOW_BACKEND_BPMN_SPEC_ABSOLUTE_DIR") if current_app else None
+        if model_root:
+            resolved, root = path.resolve(), Path(model_root).resolve()
+            if resolved.is_relative_to(root):
+                return resolved.relative_to(root).as_posix()
+        return str(path)
 
     def get_engine(self, decision_ref: str, node: etree._Element) -> Any:
         if self.dmn_approvals is not None:
@@ -79,7 +103,7 @@ class MyCustomParser(SpiffBpmnParser):  # type: ignore
             if binding is not None:
                 model = self.get_dmn_model(decision_ref)
                 if decision_ref != binding.reference or model.source.xml != binding.xml:
-                    raise ValueError(f"Decision does not match the approved revision for {key[0]}/{key[1]}")
+                    raise ValidationException(f"Decision does not match the approved revision for {key[0]}/{key[1]}", node=node)
                 return model.bind(
                     decision_ref.rsplit("#", 1)[-1],
                     binding.output_path,

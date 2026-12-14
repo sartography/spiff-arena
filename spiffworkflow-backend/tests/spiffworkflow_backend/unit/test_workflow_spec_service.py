@@ -133,14 +133,40 @@ def test_standards_approval_is_scoped_to_model_task_and_revision(tmp_path: Path)
         assert engine.output_path == ("score",)
         assert not isinstance(specs["existing"].dmnEngine, StandardsDecision)
         assert not isinstance(compile_model("another-model", xml)["reviewed"].dmnEngine, StandardsDecision)
-        with pytest.raises((ValueError, ApiError), match="approved revision"):
+        with pytest.raises(ApiError) as mismatch:
             compile_model("finance", xml.replace(">2<", ">3<"))
+        assert "'Decision does not match the approved revision for main/reviewed" in mismatch.value.message
 
         approval["task"] = "removed"
         path.write_text(json.dumps({"finance": [approval]}))
         with pytest.raises(ApiError, match="Missing approved Business Rule Task main/removed") as missing:
             compile_model("finance", xml)
         assert missing.value.status_code == 400
+
+
+@pytest.mark.parametrize(
+    ("contents", "model_id", "reason"),
+    [
+        (None, "another-model", "No such file or directory"),
+        ("{not json", "another-model", "Expecting property name"),
+        ("[]", "another-model", "it must be a JSON object keyed by process model identifier"),
+        (json.dumps({"finance": {}}), "finance", "the approvals for finance must be a list"),
+        (json.dumps({"finance": [{"process": "main"}]}), "finance", "an approval is missing 'task'"),
+    ],
+    ids=["missing", "not-json", "not-an-object", "not-a-list", "incomplete"],
+)
+def test_unusable_approvals_file_stops_starts(tmp_path: Path, contents: str | None, model_id: str, reason: str) -> None:
+    path = tmp_path / "approvals.json"
+    if contents is not None:
+        path.write_text(contents)
+    app = Flask(__name__)
+    app.config["SPIFFWORKFLOW_BACKEND_DMN_APPROVALS_PATH"] = str(path)
+    with app.app_context(), pytest.raises(ApiError) as raised:
+        WorkflowSpecService.get_spec_from_files([("model.bpmn", "bpmn", SIMPLE_BPMN)], model_id, "main")
+    assert raised.value.error_code == "invalid_dmn_approvals"
+    assert raised.value.status_code == 500
+    assert raised.value.message.startswith(f"Cannot use the DMN approvals file {path}: ")
+    assert reason in raised.value.message
 
 
 def test_model_tester_executes_approved_task_and_checks_its_revision(
@@ -198,19 +224,23 @@ def test_approved_task_in_ad_hoc_subprocess(tmp_path: Path) -> None:
 
 def test_called_process_loads_its_approved_local_import(tmp_path: Path) -> None:
     parent = SIMPLE_BPMN.replace(b'<endEvent id="end"/>', b'<callActivity id="end" calledElement="rules"/>')
-    child = tmp_path / "calculate.bpmn"
+    model_root = tmp_path / "models"
+    rules_model = model_root / "shared" / "rules"
+    rules_model.mkdir(parents=True)
+    child = rules_model / "calculate.bpmn"
     child.write_bytes(
         POLICY_BPMN.replace(b'id="main"', b'id="rules"').replace(RULE_TASK.format("existing").encode(), b'<task id="existing"/>')
     )
     namespace = "https://www.omg.org/spec/DMN/20191111/MODEL/"
     imported = POLICY_XML.replace("urn:policy", "urn:rates").replace('id="score"', 'id="rate"')
-    rates_file = tmp_path / "rates.dmn"
+    rates_file = rules_model / "rates.dmn"
     rates_file.write_text(imported)
     xml = POLICY_XML.replace("<decision ", f'<import name="Rates" namespace="urn:rates" importType="{namespace}"/><decision ', 1)
-    root_file = tmp_path / "policy.dmn"
+    root_file = rules_model / "policy.dmn"
     root_file.write_text(xml)
+    # Files of a called model are named by their path under the process model root.
     catalog = {
-        ns: {"file": str(file), "version": "v1", "approvedSha256": sha256(file.read_bytes()).hexdigest()}
+        ns: {"file": f"shared/rules/{file.name}", "version": "v1", "approvedSha256": sha256(file.read_bytes()).hexdigest()}
         for ns, file in [("urn:policy", root_file), ("urn:rates", rates_file)]
     }
     approval = {
@@ -226,6 +256,7 @@ def test_called_process_loads_its_approved_local_import(tmp_path: Path) -> None:
     path.write_text(json.dumps({"finance": [approval]}))
     app = Flask(__name__)
     app.config["SPIFFWORKFLOW_BACKEND_DMN_APPROVALS_PATH"] = str(path)
+    app.config["SPIFFWORKFLOW_BACKEND_BPMN_SPEC_ABSOLUTE_DIR"] = str(model_root)
     with (
         app.app_context(),
         patch.object(WorkflowSpecService, "bpmn_file_full_path_from_bpmn_process_identifier", return_value=str(child)),
