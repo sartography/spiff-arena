@@ -60,8 +60,7 @@ A Python decision instead writes each output column to the key named after it.
 FEEL files cannot import other DMN models yet.
 An instance that has already started keeps the decision and engine it started with, even if the file changes.
 
-To move one task to FEEL while others keep the Python version, copy the file, declare FEEL in the copy, and point the task at it with a file-qualified reference such as `policy_feel.dmn#score`.
-Because the decision id is then in both files, the other tasks must also qualify it, for example `policy.dmn#score`.
+To move one task to FEEL while others keep the Python version, copy the file, declare FEEL in the copy, give the copy's decision a new id such as `score_feel`, and point the task at that id.
 
 ## Python Expressions in SpiffWorkflow DMN Tables
 
