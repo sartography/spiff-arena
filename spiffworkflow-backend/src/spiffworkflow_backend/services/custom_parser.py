@@ -17,21 +17,23 @@ from spiffworkflow_backend.services.custom_service_task import CustomServiceTask
 from spiffworkflow_backend.specs.start_event import StartEvent
 
 # A DMN file runs on the standards engine, in FEEL or B-FEEL, when its definitions element declares one of these
-# values: a DMN FEEL URI, the B-FEEL URI, or the bare name FEEL as Camunda writes it. A file without a declaration
-# keeps the legacy engine, which evaluates its cells as Python. The DMN standard treats an undeclared file as FEEL,
-# but existing Arena models rely on Python, so only an explicit declaration opts in. Any other value is an error,
-# so a near miss such as a FEEL URI without its trailing slash never runs as Python by accident.
+# values: a DMN FEEL URI, the B-FEEL URI, or the bare name FEEL as Camunda writes it. A file that declares python,
+# or has no declaration, keeps the legacy engine, which evaluates its cells as Python. The DMN standard treats an
+# undeclared file as FEEL, but existing Arena models rely on Python, so only an explicit declaration opts in. Any
+# other value is an error, so a near miss such as a FEEL URI without its trailing slash never runs as Python.
 STANDARDS_EXPRESSION_LANGUAGES = {
     *(f"https://www.omg.org/spec/DMN/{date}/FEEL/" for date in ("20191111", "20211108", "20230324", "20240513")),
     BFEEL_URI,
     "FEEL",
     "feel",
 }
+# An explicit choice of the legacy engine, the same as leaving the attribute out.
+LEGACY_EXPRESSION_LANGUAGE = "python"
 
 
 def declares_standards_language(model: Any) -> bool:
     language = model.node.get("expressionLanguage")
-    if language is None:
+    if language is None or language == LEGACY_EXPRESSION_LANGUAGE:
         return False
     if language in STANDARDS_EXPRESSION_LANGUAGES:
         return True
@@ -43,8 +45,8 @@ def declares_standards_language(model: Any) -> bool:
         )
     raise ValidationException(
         f'Unsupported expressionLanguage "{language}". Use FEEL, a DMN FEEL URI such as'
-        f" https://www.omg.org/spec/DMN/20191111/FEEL/, or {BFEEL_URI}. Remove the attribute to evaluate the file"
-        " as Python.",
+        f" https://www.omg.org/spec/DMN/20191111/FEEL/, or {BFEEL_URI}. Use python, or remove the attribute, to"
+        " evaluate the file as Python.",
         file_name=model.filename,
     )
 
