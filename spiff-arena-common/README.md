@@ -1,6 +1,6 @@
 # DMN decisions in the workflow runner
 
-An application can select the standards profile for a Business Rule Task. Load
+An application can select the FEEL profile for a Business Rule Task. Load
 the approval records from reviewer-managed settings. Each record contains the
 BPMN `process` and `task` IDs, the called `decision`, an `output_path` list, the
 reviewed DMN `xml` text, and the `sha256` of its exact UTF-8 bytes.
@@ -25,10 +25,10 @@ specifications. To resume a saved DMN workflow, pass its full state to `advance_
 A workflow saved with DMN XML keeps its original process definition, model, profile
 and write path. Older workflows store the decision as an unversioned `decision_table`.
 Runner 0.1.60 resumes those workflows directly from the stored table.
-Project edits and later approval changes apply to new runs. A new standards run
+Project edits and later approval changes apply to new runs. A new FEEL run
 requires its own matching approval.
 
-FEEL is the default language for an approved standards decision. To use B-FEEL,
+FEEL is the default language for an approved FEEL decision. To use B-FEEL,
 set `expressionLanguage="https://www.omg.org/spec/DMN/20240513/B-FEEL/"` on
 the DMN definitions or a supported expression. For example, `not(null)` returns
 `null` in FEEL and `false` in B-FEEL.

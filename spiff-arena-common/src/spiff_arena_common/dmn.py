@@ -1,11 +1,11 @@
-"""Reviewer settings for starting a workflow with standards-profile decisions."""
+"""Reviewer settings for starting a workflow with FEEL-profile decisions."""
 
 from copy import deepcopy
 from dataclasses import dataclass
 from hashlib import sha256
 
 from SpiffWorkflow.bpmn.specs.mixins.multiinstance_task import LoopTask
-from SpiffWorkflow.dmn.engine.standards import StandardsDecision
+from SpiffWorkflow.dmn.engine.feel_decisions import FeelDecision
 from SpiffWorkflow.dmn.parser.BpmnDmnParser import BpmnDmnParser
 
 
@@ -56,7 +56,7 @@ class DmnApprovals:
                 if isinstance(task, LoopTask):
                     task = spec.task_specs.get(task.task_spec)
                 engine = getattr(task, "dmnEngine", None)
-                if not isinstance(engine, StandardsDecision):
+                if not isinstance(engine, FeelDecision):
                     raise ValueError(f"Missing approved Business Rule Task {process}/{name}")
                 definition = engine.definition
                 qualifier, _, decision = binding.reference.rpartition("#")
@@ -69,5 +69,5 @@ class DmnApprovals:
                     graph.check_approval(binding.catalog)
                 approved.add(task)
             for task in spec.task_specs.values():
-                if isinstance(getattr(task, "dmnEngine", None), StandardsDecision) and task not in approved:
+                if isinstance(getattr(task, "dmnEngine", None), FeelDecision) and task not in approved:
                     raise ValueError(f"Missing DMN approval for {spec.name}/{task.name}")

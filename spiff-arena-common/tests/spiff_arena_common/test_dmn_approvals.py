@@ -41,7 +41,7 @@ def step(specs, state, approvals=None, strategy="greedy", **options):
 
 
 def test_approved_revision_replaces_seed_on_start_and_cold_restore(monkeypatch):
-    from SpiffWorkflow.dmn.engine.standards import StandardsDecision
+    from SpiffWorkflow.dmn.engine.feel_decisions import FeelDecision
     from spiff_arena_common.runner import CustomScriptEngine
 
     approvals = DmnApprovals([record()])
@@ -50,18 +50,18 @@ def test_approved_revision_replaces_seed_on_start_and_cold_restore(monkeypatch):
     assert step(specs, {}, approvals)["result"]["score"] == [2, 9]
     saved = step(specs, {}, approvals, "oneAtATime")["state"]
     task = saved["spec"]["task_specs"]["Score"]
-    assert task["dmn_execution_profile"] == "standards"
+    assert task["dmn_execution_profile"] == "feel"
     assert saved["spec"]["dmn_models"][task["dmn_model_ref"]]["xml"] == DMN
 
     edited = DMN.replace(">9<", ">11<")
     current, err = specs_for(DmnApprovals([record(edited)]), edited)
     assert err is None
-    feel = StandardsDecision.evaluate
+    feel = FeelDecision.evaluate
     calls = []
     def evaluate(engine, data):
         calls.append(engine.decision_table.decision_id)
         return feel(engine, data)
-    monkeypatch.setattr(StandardsDecision, "evaluate", evaluate)
+    monkeypatch.setattr(FeelDecision, "evaluate", evaluate)
     def reject_python(*args, **kwargs):
         pytest.fail("The restored decision called Python")
     monkeypatch.setattr(CustomScriptEngine, "evaluate", reject_python)
@@ -129,12 +129,26 @@ def test_declared_dialect_on_start_and_cold_restore(dialect, expected):
     assert step(None, saved)["result"]["score"] is expected
 
 
+def test_feel_date_literal_and_exponent_on_start_and_cold_restore():
+    xml = """<definitions xmlns="https://www.omg.org/spec/DMN/20240513/MODEL/" name="Model" namespace="urn:test">
+      <decision id="score" name="Score"><literalExpression>
+        <text>if @"2026-12-13" = date(2026, 12, 13) then -2 ** 2 ** 3 else 0</text>
+      </literalExpression></decision>
+    </definitions>"""
+    approvals = DmnApprovals([record(xml)])
+    specs, error = specs_for(approvals, xml)
+    assert error is None
+    assert step(specs, {}, approvals)["result"]["score"] == 64
+    saved = step(specs, {}, approvals, "oneAtATime")["state"]
+    assert step(None, saved)["result"]["score"] == 64
+
+
 @pytest.mark.parametrize("element", ["definitions", "outputEntry"])
 def test_new_table_with_a_b_feel_declaration_requires_approval(element):
     language = "https://www.omg.org/spec/DMN/20240513/B-FEEL/"
     xml = DMN.replace(f"<{element} ", f'<{element} expressionLanguage="{language}" ', 1)
     specs, error = specs_for(xml=xml)
-    assert specs is None and "A B-FEEL declaration requires an approved standards binding" in error
+    assert specs is None and "A B-FEEL declaration requires an approved FEEL binding" in error
 
 
 def test_other_process_and_active_legacy_runs_keep_their_profile():
@@ -193,7 +207,7 @@ def test_looped_task_checks_the_executable_child_at_launch(loop):
     serialized = json.loads(specs)
     tasks = serialized["spec"]["task_specs"]
     child = tasks[tasks["Score"]["task_spec"]]
-    assert child["dmn_execution_profile"] == "standards"
+    assert child["dmn_execution_profile"] == "feel"
     assert child["dmn_model_ref"] in serialized["spec"]["dmn_models"]
     saved = step(specs, {}, approvals, "oneAtATime")["state"]
     restored = hydrate_workflow(None, saved)
@@ -256,7 +270,7 @@ def test_loads_missing_subprocess_and_keeps_saved_decision(cached):
             clear_workflow_cache(session)
 
 
-@pytest.mark.parametrize("late_approval", [False, True], ids=["legacy", "standards"])
+@pytest.mark.parametrize("late_approval", [False, True], ids=["legacy", "feel"])
 def test_decision_subprocess_must_be_present_at_launch(late_approval):
     prep = ("prep.bpmn", PREP)
     approvals = DmnApprovals([record()]) if late_approval else None
