@@ -62,6 +62,9 @@ class MyCustomParser(SpiffBpmnParser):  # type: ignore
             if not isinstance(records, list):
                 raise ValueError(f"the approvals for {model_id} must be a list")
             if records:
+                # DmnApprovals calls xml.encode() before it checks the type.
+                if any(isinstance(record, dict) and not isinstance(record.get("xml", ""), str) for record in records):
+                    raise ValueError("an approval's xml must be a string")
                 self.dmn_approvals = DmnApprovals(records)  # type: ignore[no-untyped-call]
         except (OSError, KeyError, TypeError, ValueError) as exception:
             reason = f"an approval is missing {exception}" if isinstance(exception, KeyError) else str(exception)

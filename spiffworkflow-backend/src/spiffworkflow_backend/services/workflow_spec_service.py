@@ -1,5 +1,6 @@
 import os
 from collections.abc import Iterable
+from pathlib import PurePosixPath
 from typing import NewType
 
 from flask import current_app
@@ -64,7 +65,11 @@ class WorkflowSpecService:
                             parser.add_dmn_xml(ProcessModelService.get_etree_from_xml_bytes(data), filename=filename)
                         else:
                             # Keep the exact text: approvals compare it, and the saved definition stores it.
-                            parser.add_dmn_str(data, filename=filename, import_namespaces=parser.dmn_approvals.import_namespaces)
+                            # Provider starts pass paths under the provider root. Name the started model's files by
+                            # basename, as repository starts do, so one approval fits both.
+                            path = PurePosixPath(filename)
+                            name = path.name if path.parent.as_posix() == process_model_identifier else filename
+                            parser.add_dmn_str(data, filename=name, import_namespaces=parser.dmn_approvals.import_namespaces)
                 except XMLSyntaxError as exception:
                     raise ApiError.from_invalid_xml(filename, exception) from exception
             if process_id is None or process_id == "":

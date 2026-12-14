@@ -152,8 +152,13 @@ def test_standards_approval_is_scoped_to_model_task_and_revision(tmp_path: Path)
         ("[]", "another-model", "it must be a JSON object keyed by process model identifier"),
         (json.dumps({"finance": {}}), "finance", "the approvals for finance must be a list"),
         (json.dumps({"finance": [{"process": "main"}]}), "finance", "an approval is missing 'task'"),
+        (
+            json.dumps({"finance": [{"process": "main", "task": "reviewed", "decision": "score", "xml": None}]}),
+            "finance",
+            "an approval's xml must be a string",
+        ),
     ],
-    ids=["missing", "not-json", "not-an-object", "not-a-list", "incomplete"],
+    ids=["missing", "not-json", "not-an-object", "not-a-list", "incomplete", "xml-not-a-string"],
 )
 def test_unusable_approvals_file_stops_starts(tmp_path: Path, contents: str | None, model_id: str, reason: str) -> None:
     path = tmp_path / "approvals.json"
@@ -265,3 +270,39 @@ def test_called_process_loads_its_approved_local_import(tmp_path: Path) -> None:
             [("parent.bpmn", "bpmn", parent)], "finance", "main", resolve_repository_dependencies=True
         )
     assert "urn:rates" in children["rules"].task_specs["reviewed"].dmnEngine.model_graph.records
+
+
+def test_provider_start_uses_the_same_approval_as_a_repository_start(tmp_path: Path) -> None:
+    namespace = "https://www.omg.org/spec/DMN/20191111/MODEL/"
+    rates = POLICY_XML.replace("urn:policy", "urn:rates").replace('id="score"', 'id="rate"')
+    xml = POLICY_XML.replace("<decision ", f'<import name="Rates" namespace="urn:rates" importType="{namespace}"/><decision ', 1)
+    catalog = {
+        "urn:policy": {"file": "policy.dmn", "version": "v1", "approvedSha256": sha256(xml.encode()).hexdigest()},
+        "urn:rates": {"file": "shared/rates/rates.dmn", "version": "v1", "approvedSha256": sha256(rates.encode()).hexdigest()},
+    }
+    approval = {
+        "process": "main",
+        "task": "reviewed",
+        "decision": "policy.dmn#score",
+        "xml": xml,
+        "sha256": sha256(xml.encode()).hexdigest(),
+        "output_path": ["reviewed_score"],
+        "catalog": catalog,
+    }
+    path = tmp_path / "approvals.json"
+    path.write_text(json.dumps({"finance/invoices": [approval]}))
+    app = Flask(__name__)
+    app.config["SPIFFWORKFLOW_BACKEND_DMN_APPROVALS_PATH"] = str(path)
+    bpmn = POLICY_BPMN.replace(RULE_TASK.format("existing").encode(), b'<task id="existing"/>')
+    # A provider start passes every model's files by their path under the provider root.
+    files = [
+        ("finance/invoices/policy.bpmn", "bpmn", bpmn.replace(b">score<", b">policy.dmn#score<")),
+        ("finance/invoices/policy.dmn", "dmn", xml.encode()),
+        ("shared/rates/rates.dmn", "dmn", rates.encode()),
+    ]
+    with app.app_context():
+        spec, _ = WorkflowSpecService.get_spec_from_files(files, "finance/invoices", "main")
+    engine = spec.task_specs["reviewed"].dmnEngine
+    assert isinstance(engine, StandardsDecision)
+    assert engine.definition.source.filename == "policy.dmn"
+    assert "urn:rates" in engine.model_graph.records
