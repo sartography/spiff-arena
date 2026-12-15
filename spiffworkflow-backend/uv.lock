@@ -2458,7 +2458,7 @@ wheels = [
 [[package]]
 name = "spiffworkflow"
 version = "3.2.0"
-source = { git = "https://github.com/sartography/SpiffWorkflow?branch=main#d1a836f813adaaecca05c794cf1a9531d4e88ee0" }
+source = { git = "https://github.com/sartography/SpiffWorkflow?branch=main#f2ea6590c17f423dea12067935e215c323855ced" }
 dependencies = [
     { name = "lxml" },
 ]

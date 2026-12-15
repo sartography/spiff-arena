@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<bpmn:definitions xmlns:bpmn="http://www.omg.org/spec/BPMN/20100524/MODEL" xmlns:spiffworkflow="http://spiffworkflow.org/bpmn/schema/1.0/core" id="Definitions_feel_dmn" targetNamespace="http://bpmn.io/schema/bpmn">
+  <bpmn:process id="main" isExecutable="true">
+    <bpmn:startEvent id="start">
+      <bpmn:outgoing>to_wait</bpmn:outgoing>
+    </bpmn:startEvent>
+    <bpmn:manualTask id="wait">
+      <bpmn:incoming>to_wait</bpmn:incoming>
+      <bpmn:outgoing>to_rule</bpmn:outgoing>
+    </bpmn:manualTask>
+    <bpmn:businessRuleTask id="rule">
+      <bpmn:extensionElements>
+        <spiffworkflow:calledDecisionId>score</spiffworkflow:calledDecisionId>
+      </bpmn:extensionElements>
+      <bpmn:incoming>to_rule</bpmn:incoming>
+      <bpmn:outgoing>to_end</bpmn:outgoing>
+    </bpmn:businessRuleTask>
+    <bpmn:endEvent id="end">
+      <bpmn:incoming>to_end</bpmn:incoming>
+    </bpmn:endEvent>
+    <bpmn:sequenceFlow id="to_wait" sourceRef="start" targetRef="wait" />
+    <bpmn:sequenceFlow id="to_rule" sourceRef="wait" targetRef="rule" />
+    <bpmn:sequenceFlow id="to_end" sourceRef="rule" targetRef="end" />
+  </bpmn:process>
+</bpmn:definitions>
