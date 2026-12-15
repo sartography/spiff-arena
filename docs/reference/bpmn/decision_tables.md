@@ -54,7 +54,8 @@ To use standard FEEL instead, set `expressionLanguage` on the file's `definition
 Every decision in the file then runs on SpiffWorkflow's FEEL engine, which supports all DMN hit policies.
 You can also use the FEEL URI for another DMN version (`20211108`, `20230324` or `20240513`) or the bare name `FEEL`; they all run the same FEEL.
 For B-FEEL, use `https://www.omg.org/spec/DMN/20240513/B-FEEL/`. A bare `B-FEEL` is an error.
-A file without this declaration, or with any other value, keeps the Python behavior.
+A file without this declaration, or with `expressionLanguage="python"`, keeps the Python behavior.
+Any other value is a validation error, so a mistyped FEEL URI never runs as Python.
 
 A FEEL decision writes its whole result to one task data key: the decision id, unless the Business Rule Task sets another key with `<spiffworkflow:resultVariable>my_key</spiffworkflow:resultVariable>` in its extension elements.
 A key starts with a letter, has only letters, digits and underscores, is at most 64 characters, and is not `true`, `false` or `null`.
@@ -64,6 +65,7 @@ FEEL files cannot import other DMN models yet.
 An instance that has already started keeps the decision and engine it started with, even if the file changes.
 
 To move one task to FEEL while others keep the Python version, copy the file, declare FEEL in the copy, give the copy's decision a new id such as `score_feel`, and point the task at that id.
+A Python Unique table uses the first rule that matches, but a FEEL one fails the task when two rules match, so check the copy for overlapping rules.
 
 ## Python Expressions in SpiffWorkflow DMN Tables
 
@@ -204,13 +206,14 @@ You want to calculate the **total cost** of a sandwich based on:
 - The type of bread
 - The selected meat
 
-Each component adds a specific amount to the total cost. The table should allow multiple matches and sum up all the applicable values.
+Each component adds a specific amount to the total cost. The table should allow multiple matches and collect all the applicable values, which a script then adds up.
 
 ### Step 1: Create a New DMN File
 Navigate to your process model in SpiffWorkflow. Click on **Add File** > **New DMN File**. Open the file to begin editing the decision table.
 
 ### Step 2: Define the DMN Table
-Set the table name as `Sandwich Cost`. Choose `Collect (Sum)` to sum all matching rows' `cost_components`.
+Set the table name as `Sandwich Cost`. Choose `Collect` to gather every matching row's `cost_components` into a list.
+A Python table cannot use `Collect (Sum)`; a FEEL table can (see [Use FEEL Instead of Python](#use-feel-instead-of-python)).
 
 ### Step 3: Add Decision Logic
 
@@ -259,6 +262,9 @@ The rules that will match are:
 - Row 2 (meat in chicken or turkey): `+2.0`
 - Row 7 (bread = multigrain): `+0.33`
 
+The task data then has `cost_components` set to `[1.0, 2.0, 0.33]`.
+A Script Task after the Business Rule Task adds them up with `total_cost = sum(cost_components)`.
+
 **Total cost = 1.0 + 2.0 + 0.33 = 3.33**
 
-The Collect (Sum) policy enables cumulative logic.
+The Collect policy, followed by a sum, enables cumulative logic.

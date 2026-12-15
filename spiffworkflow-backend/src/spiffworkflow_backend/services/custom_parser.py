@@ -27,13 +27,13 @@ FEEL_EXPRESSION_LANGUAGES = {
     "FEEL",
     "feel",
 }
-# An explicit choice of the Python engine, the same as leaving the attribute out.
+# An explicit choice of the Python engine, in any case as SpiffWorkflow accepts it, the same as leaving the attribute out.
 PYTHON_EXPRESSION_LANGUAGE = "python"
 
 
 def declares_feel_language(model: Any) -> bool:
     language = model.node.get("expressionLanguage")
-    if language is None or language == PYTHON_EXPRESSION_LANGUAGE:
+    if language is None or language.lower() == PYTHON_EXPRESSION_LANGUAGE:
         return False
     if language in FEEL_EXPRESSION_LANGUAGES:
         return True
@@ -125,8 +125,8 @@ class MyCustomParser(SpiffBpmnParser):  # type: ignore
         if not FEEL_NAME.fullmatch(key) or key in FEEL_CONSTANTS:
             hint = "" if result_variable else " Set spiffworkflow:resultVariable on the task to choose another key."
             raise ValidationException(
-                f"Cannot write the decision result to {key!r}: a data key starts with a letter and has only letters, digits"
-                f" and underscores, up to 64 characters.{hint}",
+                f"Cannot write the decision result to {key!r}: a data key starts with a letter, has only letters, digits and"
+                f" underscores, is at most 64 characters, and is not true, false or null.{hint}",
                 node=node,
             )
         try:

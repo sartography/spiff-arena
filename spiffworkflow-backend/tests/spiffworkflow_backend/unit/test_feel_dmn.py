@@ -80,8 +80,18 @@ def run(spec: Any, subprocesses: Any) -> dict:
         ("feel", True),
         (None, False),
         ("python", False),
+        ("Python", False),
     ],
-    ids=["feel-uri", "dmn-1-6-feel-uri", "b-feel-uri", "bare-feel", "bare-lowercase-feel", "undeclared", "python"],
+    ids=[
+        "feel-uri",
+        "dmn-1-6-feel-uri",
+        "b-feel-uri",
+        "bare-feel",
+        "bare-lowercase-feel",
+        "undeclared",
+        "python",
+        "capitalized-python",
+    ],
 )
 def test_declared_feel_or_b_feel_file_runs_on_the_feel_engine(language: str | None, feel: bool) -> None:
     spec, subprocesses = compile_model(
@@ -135,8 +145,14 @@ def test_result_variable_chooses_the_key() -> None:
     [
         ("Decision-1", None, "'Decision-1': a data key starts with a letter"),
         ("score", "two words", "'two words': a data key starts with a letter"),
+        (
+            "score",
+            "null",
+            "'null': a data key starts with a letter, has only letters, digits and underscores, is at most 64 characters,"
+            " and is not true, false or null.",
+        ),
     ],
-    ids=["decision-id", "result-variable"],
+    ids=["decision-id", "result-variable", "feel-constant"],
 )
 def test_unusable_result_key_is_a_validation_error(decision_id: str, result_variable: str | None, message: str) -> None:
     with pytest.raises(ApiError) as raised:
