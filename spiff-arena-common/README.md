@@ -23,10 +23,16 @@ step = advance_workflow(specs, {}, None, "greedy", start, dmn_approvals=approval
 Check current reviewer settings when starting a workflow, including a start with cached
 specifications. To resume a saved DMN workflow, pass its full state to `advance_workflow`.
 A workflow saved with DMN XML keeps its original process definition, model, profile
-and write path. Older workflows store the decision as an unversioned `decision_table`.
-Runner 0.1.60 resumes those workflows directly from the stored table.
+and write path. Runner 0.1.63 reads both `standards` and `feel` and keeps the
+saved name. New FEEL decisions use `feel`. The runner also resumes unversioned
+`decision_table` records with their original legacy behavior.
 Project edits and later approval changes apply to new runs. A new FEEL run
 requires its own matching approval.
+
+For rollback, keep a runner that can read all active profiles and expressions.
+Runners 0.1.60 and 0.1.61 cannot resume a `feel` decision. Runner 0.1.62 cannot
+resume a `standards` decision. Keep 0.1.63 available for both names and for
+workflows that use FEEL date literals (`@`) or exponentiation (`**`).
 
 FEEL is the default language for an approved FEEL decision. To use B-FEEL,
 set `expressionLanguage="https://www.omg.org/spec/DMN/20240513/B-FEEL/"` on

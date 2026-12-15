@@ -40,9 +40,10 @@ def step(specs, state, approvals=None, strategy="greedy", **options):
     return json.loads(advance_workflow(specs, state, None, strategy, start, dmn_approvals=approvals, **options))
 
 
-def test_approved_revision_replaces_seed_on_start_and_cold_restore(monkeypatch):
+@pytest.mark.parametrize("profile", ["standards", "feel"])
+def test_approved_revision_replaces_seed_on_start_and_cold_restore(monkeypatch, profile):
     from SpiffWorkflow.dmn.engine.feel_decisions import FeelDecision
-    from spiff_arena_common.runner import CustomScriptEngine
+    from spiff_arena_common.runner import CustomScriptEngine, hydrate_workflow, serializer
 
     approvals = DmnApprovals([record()])
     specs, err = specs_for(approvals)
@@ -52,6 +53,11 @@ def test_approved_revision_replaces_seed_on_start_and_cold_restore(monkeypatch):
     task = saved["spec"]["task_specs"]["Score"]
     assert task["dmn_execution_profile"] == "feel"
     assert saved["spec"]["dmn_models"][task["dmn_model_ref"]]["xml"] == DMN
+
+    # Earlier runners saved the same approved decision under "standards".
+    task["dmn_execution_profile"] = profile
+    saved = serializer.to_dict(hydrate_workflow(None, saved))
+    assert saved["spec"]["task_specs"]["Score"]["dmn_execution_profile"] == profile
 
     edited = DMN.replace(">9<", ">11<")
     current, err = specs_for(DmnApprovals([record(edited)]), edited)
