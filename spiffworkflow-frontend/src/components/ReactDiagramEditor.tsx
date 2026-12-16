@@ -1,4 +1,4 @@
-import React, { useRef, useState } from 'react';
+import React, { useLayoutEffect, useRef, useState } from 'react';
 import { Alert, Button, Box, Typography } from '@mui/material';
 import { useNavigate } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
@@ -105,6 +105,18 @@ export default function ReactDiagramEditor({
   const bpmnEditorRef = useRef<BpmnEditorRef>(null);
   const [showingReferences, setShowingReferences] = useState(false);
   const [serializationError, setSerializationError] = useState('');
+  const diagramKey = JSON.stringify([
+    modifiedProcessModelId,
+    fileName,
+    diagramType,
+  ]);
+  const diagramGeneration = useRef(0);
+
+  useLayoutEffect(() => {
+    // Ignore late errors even if the user leaves and reopens the same file.
+    diagramGeneration.current += 1;
+    setSerializationError('');
+  }, [diagramKey]);
 
   const { targetUris } = useUriListForPermissions();
   const permissionRequestData: PermissionsToCheck = {};
@@ -128,13 +140,16 @@ export default function ReactDiagramEditor({
   };
 
   async function serializeDiagram() {
+    const generation = diagramGeneration.current;
     setSerializationError('');
     try {
       return await bpmnEditorRef.current?.getXML();
     } catch (error) {
-      setSerializationError(
-        error instanceof Error ? error.message : String(error),
-      );
+      if (generation === diagramGeneration.current) {
+        setSerializationError(
+          error instanceof Error ? error.message : String(error),
+        );
+      }
       return undefined;
     }
   }
@@ -388,7 +403,7 @@ export default function ReactDiagramEditor({
       )}
       {showReferences()}
       <BpmnEditor
-        key={`${modifiedProcessModelId}-${fileName || 'new'}-${diagramType}`}
+        key={diagramKey}
         ref={bpmnEditorRef}
         apiService={spiffBpmnApiService}
         modifiedProcessModelId={modifiedProcessModelId}

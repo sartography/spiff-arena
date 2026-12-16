@@ -67,7 +67,9 @@ A FEEL decision writes its whole result to one task data key. Arena uses the dec
 </bpmn:extensionElements>
 ```
 
-Use one nonempty `resultVariable` element. A key starts with a letter, has only letters, digits and underscores, is at most 64 characters, and is not `true`, `false` or `null`. The BPMN editor blocks a save that would lose the field on a retained task. A Python decision still writes each output column to the key named after it.
+Use one nonempty `resultVariable` element. A key starts with a letter, has only letters, digits and underscores, is at most 64 characters, and is not `true`, `false` or `null`. A Python decision still writes each output column to the key named after it.
+
+If saving or downloading the diagram would remove or change the result field on a task you keep, the BPMN editor blocks the action and identifies the task. The error message clears when you open another diagram.
 
 Ed requires a separate reviewer approval for the exact caller, decision, DMN revision and output path. In this example, the path is `["score"]`. Without a language declaration, Ed can run an approved revision as FEEL while Arena uses Python.
 
