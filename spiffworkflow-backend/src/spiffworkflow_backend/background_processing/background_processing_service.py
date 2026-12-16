@@ -22,6 +22,7 @@ from spiffworkflow_backend.models.process_instance_event import ProcessInstanceE
 from spiffworkflow_backend.models.process_instance_event import ProcessInstanceEventType
 from spiffworkflow_backend.models.process_model_schedule import ProcessModelScheduleModel
 from spiffworkflow_backend.models.task import TaskModel
+from spiffworkflow_backend.services.authorization_service import AuthorizationService
 from spiffworkflow_backend.services.error_handling_service import ErrorHandlingService
 from spiffworkflow_backend.services.message_service import MessageService
 from spiffworkflow_backend.services.process_instance_event_service import ProcessInstanceEventService
@@ -179,6 +180,10 @@ class BackgroundProcessingService:
             )
             return None
         user = UserService.find_or_create_system_user()
+        # A person gets their groups from the permissions file when they sign in. The system user never signs in,
+        # so it gets them here, which lets the file grant a scheduled run its privileged scripts.
+        if current_app.config["SPIFFWORKFLOW_BACKEND_PERMISSIONS_FILE_ABSOLUTE_PATH"]:
+            AuthorizationService.import_permissions_from_yaml_file(user)
         process_instance, _ = ProcessInstanceService.create_process_instance(process_model, user, start_configuration=(0, 0, 0))
         current_app.logger.info(f"Started process instance {process_instance.id} of '{identifier}' for its run at {run_at}.")
         return process_instance

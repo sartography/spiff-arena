@@ -3,6 +3,7 @@ import time
 from collections.abc import Callable
 from collections.abc import Generator
 from hashlib import sha256
+from pathlib import Path
 from typing import Any
 from unittest.mock import Mock
 from unittest.mock import patch
@@ -24,7 +25,6 @@ from spiffworkflow_backend.models.process_model_schedule import ProcessModelSche
 from spiffworkflow_backend.models.user import SPIFF_SYSTEM_USER
 from spiffworkflow_backend.models.user import UserModel
 from spiffworkflow_backend.services.authorization_service import AuthorizationService
-from spiffworkflow_backend.services.authorization_service import GroupPermissionsDict
 from spiffworkflow_backend.services.data_setup_service import DataSetupService
 from spiffworkflow_backend.services.file_system_service import FileSystemService
 from spiffworkflow_backend.services.process_instance_runtime import ProcessInstanceRuntime
@@ -34,7 +34,6 @@ from spiffworkflow_backend.services.process_model_schedule_service import Proces
 from spiffworkflow_backend.services.process_model_schedule_service import ProcessModelScheduleService
 from spiffworkflow_backend.services.process_model_service import ProcessModelService
 from spiffworkflow_backend.services.spec_file_service import SpecFileService
-from spiffworkflow_backend.services.user_service import UserService
 from tests.spiffworkflow_backend.helpers.base_test import BaseTest
 from tests.spiffworkflow_backend.helpers.test_data import load_test_spec
 
@@ -230,19 +229,25 @@ class TestProcessModelSchedules(BaseTest):
         assert instance.status == ProcessInstanceStatus.complete.value
         assert runtime.get_data()["model_version"] == 2
 
-    def test_the_permissions_yaml_can_grant_the_system_user_privileged_scripts(
-        self, app: Flask, with_db_and_bpmn_file_cleanup: None
+    def test_a_scheduled_run_gives_the_system_user_its_groups_from_the_permissions_file(
+        self, app: Flask, with_db_and_bpmn_file_cleanup: None, frozen_clock: None, tmp_path: Path
     ) -> None:
-        """The system user may not exist yet when the permissions are loaded."""
-        assert UserModel.query.filter_by(username=SPIFF_SYSTEM_USER).first() is None
+        """A person gets their groups from the file when they sign in, which the system user never does."""
         script_uri = "/can-run-privileged-script/delete_process_instances_with_criteria"
-        group_info: list[GroupPermissionsDict] = [
-            {"users": [SPIFF_SYSTEM_USER], "name": "scheduled-runs", "permissions": [{"actions": ["create"], "uri": script_uri}]},
-        ]
-        AuthorizationService.refresh_permissions(group_info)
+        permissions_file = tmp_path / "permissions.yml"
+        permissions_file.write_text(
+            f"groups:\n  scheduled-runs:\n    users: [{SPIFF_SYSTEM_USER}]\n"
+            f"permissions:\n  reaper:\n    groups: [scheduled-runs]\n    actions: [create]\n    uri: {script_uri}\n"
+        )
+        process_model = self._load_cycle_model()
+        self._make_due(process_model)
 
-        system_user = UserService.find_or_create_system_user()
+        with self.app_config_mock(app, "SPIFFWORKFLOW_BACKEND_PERMISSIONS_FILE_ABSOLUTE_PATH", str(permissions_file)):
+            BackgroundProcessingService.do_start_scheduled_process_model_runs()
 
+        (instance,) = self._instances(process_model)
+        system_user = instance.process_initiator
+        assert system_user.username == SPIFF_SYSTEM_USER
         assert AuthorizationService.user_has_permission(system_user, "create", script_uri)
         assert not AuthorizationService.user_has_permission(system_user, "create", "/can-run-privileged-script/other_script")
 
