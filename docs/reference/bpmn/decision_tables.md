@@ -69,9 +69,13 @@ A FEEL decision writes its whole result to one task data key. Arena uses the dec
 
 Use one nonempty `resultVariable` element. A key starts with a letter, has only letters, digits and underscores, is at most 64 characters, and is not `true`, `false` or `null`. A Python decision still writes each output column to the key named after it.
 
-The BPMN editor preserves existing result fields when you edit other parts of the diagram, even if a field is blank or repeated. A new FEEL or B-FEEL run still requires a single nonempty field when one is present. Use **View XML** to correct a blank or repeated field before starting the workflow.
+The BPMN editor preserves existing result fields when you edit other parts of the diagram, even if a field is blank or repeated. Correct blank or repeated fields before starting a new FEEL or B-FEEL run.
 
-If **Save** or **Download** would remove or change a result field on a task you keep, the editor blocks the action and identifies the task. Before you reload or leave the diagram, select **Download recovery copy** in the error message. This option requires download permission. The `.recovery.xml` file contains the current canvas edits, including changes made since the error. It does not update the stored model. Check the XML against the original before you use the copy. Result fields may be missing or changed.
+1. If you edited the diagram, select **Save** and wait for **File Saved**. Switching to **View XML** opens the stored file and discards unsaved canvas edits.
+2. If **Save** or **Download** would remove or change a result field on a task you keep, the editor blocks the action and identifies the task. Select **Download recovery copy** in the error message before leaving or reloading the diagram. This option requires download permission. Keep the diagram open until you have saved your edits or downloaded the copy.
+3. Open **View XML** and correct the result field. If you downloaded a recovery copy, compare it with the stored file and reapply your edits before saving.
+
+The `.recovery.xml` file contains your current canvas edits, including changes made since the error. It does not update the stored model. Check the copy carefully because result fields may be missing or changed.
 
 Ed requires a separate reviewer approval for the exact caller, decision, DMN revision and output path. In this example, the path is `["score"]`. Without a language declaration, Ed can run an approved revision as FEEL while Arena uses Python.
 

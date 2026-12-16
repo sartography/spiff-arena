@@ -64,10 +64,20 @@ describe('Business Rule Task results', () => {
       '<s:resultVariable><![CDATA[score]]></s:resultVariable>',
       ['score'],
     ],
+    [
+      'CDATA with a local namespace',
+      '<s:resultVariable xmlns:s="http://spiffworkflow.org/bpmn/schema/1.0/core"><![CDATA[score]]></s:resultVariable>',
+      ['score'],
+    ],
+    [
+      'CDATA with an attribute',
+      '<s:resultVariable extra="keep"><![CDATA[score]]></s:resultVariable>',
+      ['score'],
+    ],
     ['repeated', score + other, ['score', 'other']],
     ['identical', score + score, ['score', 'score']],
   ] as const)(
-    'allows an unrelated edit with %s result fields',
+    'preserves result fields after a label edit (%s)',
     async (_, fields, expected) => {
       const xml = source('scoring', fields);
       const moddle = new BpmnModdle({ spiffworkflow: spiffModdleExtension });
@@ -96,6 +106,11 @@ describe('Business Rule Task results', () => {
     ['<s:resultVariable><s:extra/></s:resultVariable>', blank],
     ['<s:resultVariable>sc<!-- split -->ore</s:resultVariable>', score],
     ['<s:resultVariable extra="keep">score</s:resultVariable>', score],
+    [score, '<s:resultVariable extra="new">score</s:resultVariable>'],
+    [
+      '<s:resultVariable extra="keep"><![CDATA[score]]></s:resultVariable>',
+      '<s:resultVariable extra="changed">score</s:resultVariable>',
+    ],
   ])('blocks a change from %s to %s', (before, after) => {
     expect(() =>
       checkDecisionResults(source('scoring', before), source('scoring', after)),

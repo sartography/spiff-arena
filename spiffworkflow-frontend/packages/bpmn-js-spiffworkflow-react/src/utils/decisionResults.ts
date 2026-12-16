@@ -18,6 +18,7 @@ export const spiffModdleExtension = spiff.types.some(
       ],
     };
 
+// eslint-disable-next-line sonarjs/no-clear-text-protocols -- XML namespace for BPMN 2.0
 const bpmn = 'http://www.omg.org/spec/BPMN/20100524/MODEL';
 
 export class DecisionResultError extends Error {}
@@ -59,15 +60,23 @@ function sameResultField(before: Element, after: Element) {
   // Compare plain keys as the engine reads them. Flattening nested content
   // (including comments between text nodes) can hide a change to the field.
   const plainText = (field: Element) =>
-    !field.hasAttributes() &&
     Array.from(field.childNodes).every(
       (node) =>
         node.nodeType === Node.TEXT_NODE ||
         node.nodeType === Node.CDATA_SECTION_NODE,
     );
-  return plainText(before) && plainText(after)
-    ? before.textContent?.trim() === after.textContent?.trim()
-    : before.isEqualNode(after);
+  if (!plainText(before) || !plainText(after)) {
+    return before.isEqualNode(after);
+  }
+  // The writer can turn CDATA into text even on a field with attributes.
+  return (
+    before.attributes.length === after.attributes.length &&
+    Array.from(before.attributes).every(
+      ({ namespaceURI, localName, value }) =>
+        after.getAttributeNS(namespaceURI, localName) === value,
+    ) &&
+    before.textContent?.trim() === after.textContent?.trim()
+  );
 }
 
 export function checkDecisionResults(source: string, saved: string) {
