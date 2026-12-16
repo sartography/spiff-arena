@@ -91,6 +91,8 @@
   "details_label": "详情",
   "configured_retries": "已配置重试次数",
   "diagram_download": "下载",
+  "diagram_download_recovery": "下载恢复副本",
+  "diagram_recovery_warning": "恢复副本包含您当前的编辑内容。结果字段可能缺失或已更改。使用前请检查 XML。",
   "diagram_errors_json_formatting": "提供的 JSON 包含格式错误。",
   "diagram_errors_script_error_generic": "运行脚本时遇到错误。{{errorMessage}}",
   "diagram_errors_script_error_line": "运行脚本时遇到错误。请检查第 {{lineNumber}} 行附近的代码",

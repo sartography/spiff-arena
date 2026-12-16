@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { BpmnModdle } from 'bpmn-moddle';
 import {
   checkDecisionResults,
+  DecisionResultError,
   spiffModdleExtension,
 } from '../../packages/bpmn-js-spiffworkflow-react/src/utils/decisionResults';
 
@@ -51,10 +52,59 @@ describe('Business Rule Task results', () => {
     },
   );
 
+  const blank = '<s:resultVariable/>';
+  const score = '<s:resultVariable>score</s:resultVariable>';
+  const other = '<s:resultVariable>other</s:resultVariable>';
+
+  it.each([
+    ['empty', blank, ['']],
+    ['whitespace', '<s:resultVariable>  </s:resultVariable>', ['']],
+    [
+      'CDATA',
+      '<s:resultVariable><![CDATA[score]]></s:resultVariable>',
+      ['score'],
+    ],
+    ['repeated', score + other, ['score', 'other']],
+    ['identical', score + score, ['score', 'score']],
+  ] as const)(
+    'allows an unrelated edit with %s result fields',
+    async (_, fields, expected) => {
+      const xml = source('scoring', fields);
+      const moddle = new BpmnModdle({ spiffworkflow: spiffModdleExtension });
+      const { rootElement, elementsById } = await moddle.fromXML(xml);
+      elementsById.Choose.name = 'New label';
+      const saved = await moddle.toXML(rootElement, { format: true });
+      checkDecisionResults(xml, saved.xml);
+      const reopened = await moddle.fromXML(saved.xml);
+      const task = reopened.elementsById.Choose;
+      expect(task.name).toBe('New label');
+      expect(
+        task.extensionElements.values
+          .slice(1)
+          .map((field: { value?: string }) => field.value ?? ''),
+      ).toEqual(expected);
+    },
+  );
+
+  it.each([
+    [blank, ''],
+    [blank, score],
+    [score + other, score],
+    [score + other, other + score],
+    [score + other, score + score],
+    [score + score, score],
+    ['<s:resultVariable><s:extra/></s:resultVariable>', blank],
+    ['<s:resultVariable>sc<!-- split -->ore</s:resultVariable>', score],
+    ['<s:resultVariable extra="keep">score</s:resultVariable>', score],
+  ])('blocks a change from %s to %s', (before, after) => {
+    expect(() =>
+      checkDecisionResults(source('scoring', before), source('scoring', after)),
+    ).toThrow(DecisionResultError);
+  });
+
   it('blocks loss, replacement or duplication of a field on a retained task', () => {
-    const field = '<s:resultVariable>score</s:resultVariable>';
-    const xml = source('scoring', field);
-    for (const change of ['', field.replace('score', 'other'), field + field]) {
+    const xml = source('scoring', score);
+    for (const change of ['', other, score + score]) {
       expect(() =>
         checkDecisionResults(xml, source('scoring', change)),
       ).toThrow(/Choose.*resultVariable/);

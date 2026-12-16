@@ -1,5 +1,6 @@
 // Main component exports
 export { default as BpmnEditor } from './components/BpmnEditor';
+export { DecisionResultError } from './utils/decisionResults';
 export { default as ProcessSearch } from './components/ProcessSearch';
 export { default as MessageEditorDialog } from './components/MessageEditorDialog';
 export { default as MessageEditor } from './components/messages/MessageEditor';

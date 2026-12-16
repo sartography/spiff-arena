@@ -72,6 +72,7 @@ const FitViewport = 'fit-viewport';
 
 export interface BpmnEditorRef {
   getXML: () => Promise<string>;
+  getRecoveryXML: () => Promise<string>;
   zoom: (amount: number) => void;
   getModeler: () => any;
 }
@@ -454,18 +455,23 @@ const BpmnEditor = forwardRef<BpmnEditorRef, BpmnEditorInternalProps>(
       [diagramModelerState, diagramType],
     );
 
+    async function serializeXML(): Promise<string> {
+      if (!diagramModelerState) {
+        return '';
+      }
+      const { xml } = await diagramModelerState.saveXML({ format: true });
+      return xml;
+    }
+
     // Expose methods to parent via ref
     useImperativeHandle(ref, () => ({
       getXML: async () => {
-        if (diagramModelerState) {
-          const result = await diagramModelerState.saveXML({
-            format: true,
-          });
-          checkDecisionResults(diagramXMLString, result.xml);
-          return result.xml;
-        }
-        return '';
+        const xml = await serializeXML();
+        checkDecisionResults(diagramXMLString, xml);
+        return xml;
       },
+      // Re-read the canvas so recovery includes edits made since the failed save.
+      getRecoveryXML: serializeXML,
       zoom,
       getModeler: () => diagramModelerState,
     }));

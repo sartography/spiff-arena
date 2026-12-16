@@ -69,7 +69,9 @@ A FEEL decision writes its whole result to one task data key. Arena uses the dec
 
 Use one nonempty `resultVariable` element. A key starts with a letter, has only letters, digits and underscores, is at most 64 characters, and is not `true`, `false` or `null`. A Python decision still writes each output column to the key named after it.
 
-If saving or downloading the diagram would remove or change the result field on a task you keep, the BPMN editor blocks the action and identifies the task. The error message clears when you open another diagram.
+The BPMN editor preserves existing result fields when you edit other parts of the diagram, even if a field is blank or repeated. A new FEEL or B-FEEL run still requires a single nonempty field when one is present. Use **View XML** to correct a blank or repeated field before starting the workflow.
+
+If **Save** or **Download** would remove or change a result field on a task you keep, the editor blocks the action and identifies the task. Before you reload or leave the diagram, select **Download recovery copy** in the error message. This option requires download permission. The `.recovery.xml` file contains the current canvas edits, including changes made since the error. It does not update the stored model. Check the XML against the original before you use the copy. Result fields may be missing or changed.
 
 Ed requires a separate reviewer approval for the exact caller, decision, DMN revision and output path. In this example, the path is `["score"]`. Without a language declaration, Ed can run an approved revision as FEEL while Arena uses Python.
 

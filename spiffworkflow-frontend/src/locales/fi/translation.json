@@ -91,6 +91,8 @@
   "details_label": "Tiedot",
   "configured_retries": "Määritetyt uudelleenyritykset",
   "diagram_download": "Lataa",
+  "diagram_download_recovery": "Lataa palautuskopio",
+  "diagram_recovery_warning": "Palautuskopio sisältää nykyiset muokkauksesi. Tuloskenttiä voi puuttua tai ne ovat voineet muuttua. Tarkista XML ennen käyttöä.",
   "diagram_errors_json_formatting": "Annettu JSON sisältää muotoiluongelman.",
   "diagram_errors_script_error_generic": "Virhe suoritettaessa skriptiä. {{errorMessage}}",
   "diagram_errors_script_error_line": "Virhe suoritettaessa skriptiä. Tarkista koodi rivin {{lineNumber}} ympäriltä",
