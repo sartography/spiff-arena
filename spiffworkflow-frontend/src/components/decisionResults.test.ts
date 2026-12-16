@@ -117,6 +117,21 @@ describe('Business Rule Task results', () => {
     ).toThrow(DecisionResultError);
   });
 
+  it('blocks a misspelled field that the save would correct', () => {
+    // Leave out the service task, whose attribute also names resultVariable.
+    const only = (field: string) =>
+      source('scoring', field).replace(
+        /<serviceTask[\s\S]*<\/serviceTask>/,
+        '',
+      );
+    expect(() =>
+      checkDecisionResults(
+        only('<s:ResultVariable>score</s:ResultVariable>'),
+        only(score),
+      ),
+    ).toThrow(DecisionResultError);
+  });
+
   it('blocks loss, replacement or duplication of a field on a retained task', () => {
     const xml = source('scoring', score);
     for (const change of ['', other, score + score]) {

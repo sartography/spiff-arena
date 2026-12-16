@@ -45,7 +45,8 @@ function decisionResults(xml: string) {
       for (const child of Array.from(extension.children)) {
         if (
           child.namespaceURI === spiff.uri &&
-          child.localName === 'resultVariable'
+          // Moddle saves a misspelled field with the correct name.
+          child.localName.toLowerCase() === 'resultvariable'
         ) {
           results.push(child);
         }
@@ -57,6 +58,9 @@ function decisionResults(xml: string) {
 }
 
 function sameResultField(before: Element, after: Element) {
+  if (before.localName !== after.localName) {
+    return false;
+  }
   // Compare plain keys as the engine reads them. Flattening nested content
   // (including comments between text nodes) can hide a change to the field.
   const plainText = (field: Element) =>
@@ -80,7 +84,7 @@ function sameResultField(before: Element, after: Element) {
 }
 
 export function checkDecisionResults(source: string, saved: string) {
-  if (!source.includes('resultVariable')) {
+  if (!/resultvariable/i.test(source)) {
     return;
   }
   // Check the source XML because moddle can discard an extension during import.

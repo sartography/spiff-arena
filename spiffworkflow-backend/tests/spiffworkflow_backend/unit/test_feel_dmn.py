@@ -5,12 +5,14 @@ from typing import Any
 
 import pytest
 from flask import Flask
+from lxml import etree  # type: ignore
 from SpiffWorkflow.bpmn.workflow import BpmnWorkflow  # type: ignore
 from SpiffWorkflow.dmn.engine.feel_decisions import FeelDecision  # type: ignore
 from SpiffWorkflow.util.task import TaskState  # type: ignore
 
 from spiffworkflow_backend.exceptions.api_error import ApiError
 from spiffworkflow_backend.models.process_instance import ProcessInstanceStatus
+from spiffworkflow_backend.services.custom_parser import MyCustomParser
 from spiffworkflow_backend.services.process_instance_runtime import ProcessInstanceRuntime
 from spiffworkflow_backend.services.process_model_test_runner_service import ProcessModelTestRunner
 from spiffworkflow_backend.services.spec_file_service import SpecFileService
@@ -172,6 +174,15 @@ def test_invalid_result_element_does_not_default_to_the_decision_id(field: str) 
             ("policy.bpmn", "bpmn", process_bpmn(("rule", rule_task("rule", result_variable=field)))),
             ("policy.dmn", "dmn", policy_dmn().encode()),
         )
+
+
+@pytest.mark.parametrize("field", ["<!-- key -->reviewed", "reviewed<!-- key -->"])
+def test_comment_in_result_element_is_ignored(field: str) -> None:
+    # Dependency files are parsed without removing comments, unlike the files a model supplies.
+    parser = MyCustomParser()
+    parser.add_bpmn_xml(etree.fromstring(process_bpmn(("rule", rule_task("rule", result_variable=field)))), "main.bpmn")
+    parser.add_dmn_xml(etree.fromstring(policy_dmn().encode()), "policy.dmn")
+    assert run(parser.get_spec("main"), parser.get_subprocess_specs("main")) == {"reviewed": 2}
 
 
 @pytest.mark.parametrize("language", [FEEL, BFEEL])
