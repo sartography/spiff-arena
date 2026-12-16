@@ -91,6 +91,8 @@
   "details_label": "Detalhes",
   "configured_retries": "Tentativas configuradas",
   "diagram_download": "Descarregar",
+  "diagram_download_recovery": "Descarregar cópia de recuperação",
+  "diagram_recovery_warning": "A cópia de recuperação inclui as alterações atuais. Alguns campos de resultado podem estar em falta ou ter sido alterados. Verifique o XML antes de o utilizar.",
   "diagram_errors_json_formatting": "O JSON fornecido contém um erro de formatação.",
   "diagram_errors_script_error_generic": "Erro ao executar o script. {{errorMessage}}",
   "diagram_errors_script_error_line": "Erro ao executar o script. Por favor, verifique o código à volta da linha {{lineNumber}}",

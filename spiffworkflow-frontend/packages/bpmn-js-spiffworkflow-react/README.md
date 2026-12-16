@@ -152,11 +152,18 @@ The main diagram editor component supporting BPMN, DMN, and read-only viewing.
 
 ```tsx
 interface BpmnEditorRef {
-  getXML(): Promise<string>; // Get current diagram XML
+  getXML(): Promise<string>; // Check result fields before save or download
+  getRecoveryXML(): Promise<string>; // Unchecked canvas XML for local recovery only
   zoom(amount: number): void; // Zoom: 1=in, -1=out, 0=fit
   getModeler(): any; // Access underlying bpmn-js modeler
 }
 ```
+
+`getXML()` throws `DecisionResultError` if it cannot verify that a retained
+Business Rule Task kept its result fields. Keep the diagram open and offer
+users with download permission a separate recovery action. Call
+`getRecoveryXML()` only for that action. The recovery copy can contain missing
+or changed fields. Never send it to the save endpoint.
 
 ## API Service
 

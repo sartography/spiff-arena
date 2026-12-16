@@ -57,12 +57,30 @@ For B-FEEL, use `https://www.omg.org/spec/DMN/20240513/B-FEEL/`. A bare `B-FEEL`
 A file without this declaration, or with `expressionLanguage="python"`, keeps the Python behavior.
 Any other value is a validation error, so a mistyped FEEL URI never runs as Python.
 
-A FEEL decision writes its whole result to one task data key: the decision id, unless the Business Rule Task sets another key with `<spiffworkflow:resultVariable>my_key</spiffworkflow:resultVariable>` in its extension elements.
-A key starts with a letter, has only letters, digits and underscores, is at most 64 characters, and is not `true`, `false` or `null`.
-A Python decision instead writes each output column to the key named after it.
+A FEEL decision writes its whole result to one task data key. Arena uses the decision ID when the Business Rule Task omits the result field. To exchange a decision with Ed, declare the language in the DMN file and name the result field in the BPMN file. For example, this task replaces `score` without creating a `scoring` key.
+
+```xml
+<bpmn:extensionElements xmlns:bpmn="http://www.omg.org/spec/BPMN/20100524/MODEL"
+                        xmlns:spiff="http://spiffworkflow.org/bpmn/schema/1.0/core">
+  <spiff:calledDecisionId>scoring</spiff:calledDecisionId>
+  <spiff:resultVariable>score</spiff:resultVariable>
+</bpmn:extensionElements>
+```
+
+Use one nonempty `resultVariable` element. A key starts with a letter, has only letters, digits and underscores, is at most 64 characters, and is not `true`, `false` or `null`. A Python decision still writes each output column to the key named after it.
+
+The BPMN editor preserves existing result fields when you edit other parts of the diagram, even if a field is blank or repeated. Correct blank or repeated fields before starting a new FEEL or B-FEEL run.
+
+1. If you edited the diagram, select **Save** and wait for **File Saved**. Switching to **View XML** opens the stored file and discards unsaved canvas edits.
+2. If **Save** or **Download** would remove or change a result field on a task you keep, the editor blocks the action and identifies the task. Select **Download recovery copy** in the error message before leaving or reloading the diagram. This option requires download permission. Keep the diagram open until you have saved your edits or downloaded the copy.
+3. Open **View XML** and correct the result field. If you downloaded a recovery copy, compare it with the stored file and reapply your edits before saving.
+
+The `.recovery.xml` file contains your current canvas edits, including changes made since the error. It does not update the stored model. Check the copy carefully because result fields may be missing or changed.
+
+Ed requires a separate reviewer approval for the exact caller, decision, DMN revision and output path. In this example, the path is `["score"]`. Without a language declaration, Ed can run an approved revision as FEEL while Arena uses Python.
 
 FEEL files cannot import other DMN models yet.
-An instance that has already started keeps the decision and engine it started with, even if the file changes.
+An instance that has already started keeps its original decision, engine and result key even if the files change.
 
 To move one task to FEEL while others keep the Python version, copy the file, declare FEEL in the copy, give the copy's decision a new id such as `score_feel`, and point the task at that id.
 A Python Unique table uses the first rule that matches, but a FEEL one fails the task when two rules match, so check the copy for overlapping rules.

@@ -1,5 +1,5 @@
-import React, { useRef, useState } from 'react';
-import { Button, Box, Typography } from '@mui/material';
+import React, { useLayoutEffect, useRef, useState } from 'react';
+import { Alert, Button, Box, Typography } from '@mui/material';
 import { useNavigate } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
 
@@ -7,6 +7,7 @@ import { useTranslation } from 'react-i18next';
 import {
   BpmnEditor,
   BpmnEditorRef,
+  DecisionResultError,
   DiagramActionBar,
   DiagramZoomControls,
   ProcessReferencesDialog,
@@ -104,6 +105,23 @@ export default function ReactDiagramEditor({
 }: OwnProps) {
   const bpmnEditorRef = useRef<BpmnEditorRef>(null);
   const [showingReferences, setShowingReferences] = useState(false);
+  const [serializationError, setSerializationError] = useState<Error | null>(
+    null,
+  );
+  const diagramKey = JSON.stringify([
+    modifiedProcessModelId,
+    fileName,
+    diagramType,
+  ]);
+  const diagramGeneration = useRef(0);
+
+  useLayoutEffect(() => {
+    setSerializationError(null);
+    // Ignore pending operations when leaving, even if the same file reopens.
+    return () => {
+      diagramGeneration.current += 1;
+    };
+  }, [diagramKey]);
 
   const { targetUris } = useUriListForPermissions();
   const permissionRequestData: PermissionsToCheck = {};
@@ -119,6 +137,11 @@ export default function ReactDiagramEditor({
   }
 
   const { ability } = usePermissionFetcher(permissionRequestData);
+  const canDownload = ability.can('GET', targetUris.processModelFileShowPath);
+  const canRecover =
+    canDownload &&
+    diagramType === 'bpmn' &&
+    serializationError instanceof DecisionResultError;
   const navigate = useNavigate();
   const { t } = useTranslation();
 
@@ -126,9 +149,37 @@ export default function ReactDiagramEditor({
     bpmnEditorRef.current?.zoom(amount);
   };
 
+  async function serializeDiagram(mode: 'checked' | 'recovery' = 'checked') {
+    if (mode === 'recovery' && !canRecover) {
+      return undefined;
+    }
+    const generation = diagramGeneration.current;
+    if (mode === 'checked') {
+      setSerializationError(null);
+    }
+    try {
+      const editor = bpmnEditorRef.current;
+      const xml =
+        mode === 'recovery'
+          ? await editor?.getRecoveryXML()
+          : await editor?.getXML();
+      return generation === diagramGeneration.current ? xml : undefined;
+    } catch (error) {
+      if (generation === diagramGeneration.current) {
+        setSerializationError(
+          error instanceof Error ? error : new Error(String(error)),
+        );
+      }
+      return undefined;
+    }
+  }
+
   async function handleSave() {
-    if (saveDiagram && bpmnEditorRef.current) {
-      const xml = await bpmnEditorRef.current.getXML();
+    if (!saveDiagram) {
+      return;
+    }
+    const xml = await serializeDiagram();
+    if (xml) {
       saveDiagram(xml);
     }
   }
@@ -145,20 +196,20 @@ export default function ReactDiagramEditor({
     }
   }
 
-  const downloadXmlFile = async () => {
-    if (bpmnEditorRef.current) {
-      const xml = await bpmnEditorRef.current.getXML();
+  const downloadXmlFile = async (mode: 'checked' | 'recovery') => {
+    const xml = await serializeDiagram(mode);
+    if (xml) {
       const element = document.createElement('a');
       const file = new Blob([xml], {
         type: 'application/xml',
       });
-      let downloadFileName = fileName;
-      if (!downloadFileName) {
-        downloadFileName = `${modifiedProcessModelId}.${diagramType}`;
-      }
+      const name = fileName || `${modifiedProcessModelId}.${diagramType}`;
       const objectUrl = URL.createObjectURL(file);
       element.href = objectUrl;
-      element.download = downloadFileName;
+      element.download =
+        mode === 'recovery'
+          ? `${name.replace(/\.bpmn$/i, '')}.recovery.xml`
+          : name;
       document.body.appendChild(element);
       element.click();
 
@@ -333,12 +384,9 @@ export default function ReactDiagramEditor({
             <DiagramNavigationBreadcrumbs
               stack={navigationStack}
               onNavigate={onNavigate}
-              onDownload={downloadXmlFile}
+              onDownload={() => downloadXmlFile('checked')}
               onViewXml={viewXml}
-              canDownload={ability.can(
-                'GET',
-                targetUris.processModelFileShowPath,
-              )}
+              canDownload={canDownload}
               canViewXml={
                 canViewXml &&
                 ability.can('GET', targetUris.processModelFileShowPath)
@@ -367,9 +415,30 @@ export default function ReactDiagramEditor({
           </div>
         </Box>
       </Box>
+      {serializationError && (
+        <Alert severity="error">
+          {serializationError.message}
+          {canRecover && (
+            <>
+              <Typography variant="body2">
+                {t('diagram_recovery_warning')}
+              </Typography>
+              <Button
+                sx={{ mt: 1 }}
+                color="inherit"
+                variant="outlined"
+                size="small"
+                onClick={() => downloadXmlFile('recovery')}
+              >
+                {t('diagram_download_recovery')}
+              </Button>
+            </>
+          )}
+        </Alert>
+      )}
       {showReferences()}
       <BpmnEditor
-        key={`${modifiedProcessModelId}-${fileName || 'new'}-${diagramType}`}
+        key={diagramKey}
         ref={bpmnEditorRef}
         apiService={spiffBpmnApiService}
         modifiedProcessModelId={modifiedProcessModelId}
