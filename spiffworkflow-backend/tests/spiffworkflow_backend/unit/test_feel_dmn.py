@@ -36,7 +36,7 @@ def policy_dmn(language: str | None = FEEL, decision_id: str = "score", namespac
 
 
 def rule_task(task_id: str, decision_ref: str = "score", result_variable: str | None = None) -> str:
-    extra = f"<spiff:resultVariable>{result_variable}</spiff:resultVariable>" if result_variable else ""
+    extra = f"<spiff:resultVariable>{result_variable}</spiff:resultVariable>" if result_variable is not None else ""
     return (
         f'<businessRuleTask id="{task_id}"><extensionElements>'
         f"<spiff:calledDecisionId>{decision_ref}</spiff:calledDecisionId>{extra}</extensionElements></businessRuleTask>"
@@ -165,6 +165,31 @@ def test_unusable_result_key_is_a_validation_error(decision_id: str, result_vari
     assert ("Set spiffworkflow:resultVariable" in raised.value.message) == (result_variable is None)
 
 
+@pytest.mark.parametrize("field", ["", " ", "score</spiff:resultVariable><spiff:resultVariable>other", "<spiff:other/>"])
+def test_invalid_result_element_does_not_default_to_the_decision_id(field: str) -> None:
+    with pytest.raises(ApiError, match="one non-empty spiffworkflow:resultVariable"):
+        compile_model(
+            ("policy.bpmn", "bpmn", process_bpmn(("rule", rule_task("rule", result_variable=field)))),
+            ("policy.dmn", "dmn", policy_dmn().encode()),
+        )
+
+
+@pytest.mark.parametrize("language", [FEEL, BFEEL])
+def test_exchanged_collect_replaces_the_seed_without_adding_a_decision_key(language: str) -> None:
+    caller = process_bpmn(
+        ("seed", '<scriptTask id="seed"><script>score = [6]</script></scriptTask>'),
+        ("rule", rule_task("rule", "scoring", "score")),
+    )
+    table = with_hit_policy(policy_dmn(language, decision_id="scoring"), "COLLECT")
+    second_rule = (
+        '<rule id="high"><inputEntry id="allHigh"><text>-</text></inputEntry>'
+        '<outputEntry id="nine"><text>9</text></outputEntry></rule>'
+    )
+    table = table.replace("</decisionTable>", second_rule + "</decisionTable>")
+    spec, subprocesses = compile_model(("main.bpmn", "bpmn", caller), ("scoring.dmn", "dmn", table.encode()))
+    assert run(spec, subprocesses) == {"score": [2, 9]}
+
+
 def test_feel_file_with_imports_is_rejected() -> None:
     namespace = "https://www.omg.org/spec/DMN/20191111/MODEL/"
     imported = f'<import name="Rates" namespace="urn:rates" importType="{namespace}"/>'
@@ -211,10 +236,16 @@ def test_model_tester_runs_a_feel_file(app: Flask, tmp_path: Path) -> None:
 
 
 class TestSavedFeelDecision(BaseTest):
+    @pytest.mark.parametrize("key", ["score", "reviewed_score"])
     def test_paused_instance_keeps_its_decision_after_the_file_changes(
-        self, app: Flask, with_db_and_bpmn_file_cleanup: None
+        self, app: Flask, with_db_and_bpmn_file_cleanup: None, key: str
     ) -> None:
         process_model = load_test_spec("test_group/feel_dmn", process_model_source_directory="feel_dmn")
+        if key != "score":
+            original = SpecFileService.get_data(process_model, "policy.bpmn")
+            marker = b"</bpmn:extensionElements>"
+            field = f"<spiffworkflow:resultVariable>{key}</spiffworkflow:resultVariable>".encode()
+            SpecFileService.update_file(process_model, "policy.bpmn", original.replace(marker, field + marker))
         paused = self.create_process_instance_from_process_model(process_model)
         ProcessInstanceRuntime(paused).do_engine_steps(save=True)
 
@@ -225,7 +256,7 @@ class TestSavedFeelDecision(BaseTest):
         runtime = ProcessInstanceRuntime(paused)
         self.complete_next_manual_task(runtime)
         assert paused.status == ProcessInstanceStatus.complete.value
-        assert runtime.get_data() == {"score": 2}
+        assert runtime.get_data() == {key: 2}
 
         new = self.create_process_instance_from_process_model(process_model)
         runtime = ProcessInstanceRuntime(new)

@@ -1,5 +1,5 @@
 import React, { useRef, useState } from 'react';
-import { Button, Box, Typography } from '@mui/material';
+import { Alert, Button, Box, Typography } from '@mui/material';
 import { useNavigate } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
 
@@ -104,6 +104,7 @@ export default function ReactDiagramEditor({
 }: OwnProps) {
   const bpmnEditorRef = useRef<BpmnEditorRef>(null);
   const [showingReferences, setShowingReferences] = useState(false);
+  const [serializationError, setSerializationError] = useState('');
 
   const { targetUris } = useUriListForPermissions();
   const permissionRequestData: PermissionsToCheck = {};
@@ -126,9 +127,24 @@ export default function ReactDiagramEditor({
     bpmnEditorRef.current?.zoom(amount);
   };
 
+  async function serializeDiagram() {
+    setSerializationError('');
+    try {
+      return await bpmnEditorRef.current?.getXML();
+    } catch (error) {
+      setSerializationError(
+        error instanceof Error ? error.message : String(error),
+      );
+      return undefined;
+    }
+  }
+
   async function handleSave() {
-    if (saveDiagram && bpmnEditorRef.current) {
-      const xml = await bpmnEditorRef.current.getXML();
+    if (!saveDiagram) {
+      return;
+    }
+    const xml = await serializeDiagram();
+    if (xml) {
       saveDiagram(xml);
     }
   }
@@ -146,8 +162,8 @@ export default function ReactDiagramEditor({
   }
 
   const downloadXmlFile = async () => {
-    if (bpmnEditorRef.current) {
-      const xml = await bpmnEditorRef.current.getXML();
+    const xml = await serializeDiagram();
+    if (xml) {
       const element = document.createElement('a');
       const file = new Blob([xml], {
         type: 'application/xml',
@@ -367,6 +383,9 @@ export default function ReactDiagramEditor({
           </div>
         </Box>
       </Box>
+      {serializationError && (
+        <Alert severity="error">{serializationError}</Alert>
+      )}
       {showReferences()}
       <BpmnEditor
         key={`${modifiedProcessModelId}-${fileName || 'new'}-${diagramType}`}

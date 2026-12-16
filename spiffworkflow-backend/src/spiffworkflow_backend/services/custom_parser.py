@@ -118,9 +118,12 @@ class MyCustomParser(SpiffBpmnParser):  # type: ignore
         if model.node.find("dmn:import", model.nsmap) is not None:
             raise ValidationException("A DMN file that declares FEEL or B-FEEL cannot import other models yet", node=node)
         namespaces = {"bpmn": etree.QName(node).namespace, **SPIFFWORKFLOW_NSMAP}
-        result_variable = node.xpath(
-            "string(./bpmn:extensionElements/spiffworkflow:resultVariable)", namespaces=namespaces
-        ).strip()
+        fields = node.findall("./bpmn:extensionElements/spiffworkflow:resultVariable", namespaces)
+        # Only an absent field defaults to the decision ID. XPath string() would
+        # silently choose the first occurrence or treat a blank field as absent.
+        if fields and (len(fields) != 1 or len(fields[0]) or not (fields[0].text or "").strip()):
+            raise ValidationException("Set one non-empty spiffworkflow:resultVariable on the Business Rule Task.", node=node)
+        result_variable = (fields[0].text or "").strip() if fields else None
         key = result_variable or decision_id
         if not FEEL_NAME.fullmatch(key) or key in FEEL_CONSTANTS:
             hint = "" if result_variable else " Set spiffworkflow:resultVariable on the task to choose another key."

@@ -43,7 +43,10 @@ import 'dmn-js-properties-panel/dist/assets/properties-panel.css';
 import spiffworkflow from 'bpmn-js-spiffworkflow/app/spiffworkflow';
 import 'bpmn-js-spiffworkflow/app/css/app.css';
 
-import spiffModdleExtension from 'bpmn-js-spiffworkflow/app/spiffworkflow/moddle/spiffworkflow.json';
+import {
+  checkDecisionResults,
+  spiffModdleExtension,
+} from '../utils/decisionResults';
 
 import KeyboardMoveModule from 'diagram-js/lib/navigation/keyboard-move';
 import MoveCanvasModule from 'diagram-js/lib/navigation/movecanvas';
@@ -458,6 +461,7 @@ const BpmnEditor = forwardRef<BpmnEditorRef, BpmnEditorInternalProps>(
           const result = await diagramModelerState.saveXML({
             format: true,
           });
+          checkDecisionResults(diagramXMLString, result.xml);
           return result.xml;
         }
         return '';
