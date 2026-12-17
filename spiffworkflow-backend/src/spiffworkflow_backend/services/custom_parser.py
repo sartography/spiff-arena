@@ -113,6 +113,14 @@ class MyCustomParser(SpiffBpmnParser):  # type: ignore
         if model is None:
             engine = super().get_engine(decision_ref, node)
             check_python_hit_policy(engine.decision_table, node)
+            # A model switched back to Python can still contain FEEL overrides.
+            # Refuse those expressions before any rule runs in the wrong language.
+            # Arena also supports FIRST. Set the policy list on this engine only.
+            engine.hit_policies = PYTHON_HIT_POLICIES
+            try:
+                engine.check_support()
+            except ValueError as exception:
+                raise ValidationException(str(exception), node=node) from exception
             return engine
         decision_id = decision_ref.rpartition("#")[2]
         if model.node.find("dmn:import", model.nsmap) is not None:

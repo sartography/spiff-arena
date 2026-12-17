@@ -2,10 +2,12 @@ import json
 from itertools import pairwise
 from pathlib import Path
 from typing import Any
+from unittest.mock import patch
 
 import pytest
 from flask import Flask
 from lxml import etree  # type: ignore
+from SpiffWorkflow.bpmn.script_engine.python_engine import PythonScriptEngine  # type: ignore
 from SpiffWorkflow.bpmn.workflow import BpmnWorkflow  # type: ignore
 from SpiffWorkflow.dmn.engine.feel_decisions import FeelDecision  # type: ignore
 from SpiffWorkflow.util.task import TaskState  # type: ignore
@@ -105,6 +107,67 @@ def test_declared_feel_or_b_feel_file_runs_on_the_feel_engine(language: str | No
     data = run(spec, subprocesses)
     # The FEEL engine writes under the decision id; the Python engine merges each output name.
     assert data == ({"score": 2} if feel else {"points": 2})
+
+
+def flag_policy(language: str) -> str:
+    data = '<inputData id="flagInput" name="flag"><variable name="flag" typeRef="boolean"/></inputData>'
+    requirement = '<informationRequirement><requiredInput href="#flagInput"/></informationRequirement>'
+    return policy_dmn(language, extra=data).replace("<decisionTable ", requirement + "<decisionTable ")
+
+
+def compile_policy(xml: str, flag: bool | None = None) -> tuple[Any, Any]:
+    caller = process_bpmn(
+        ("seed", f'<scriptTask id="seed"><script>flag = {flag!r}</script></scriptTask>'),
+        ("rule", rule_task("rule")),
+    )
+    return compile_model(
+        ("policy.bpmn", "bpmn", caller),
+        ("policy.dmn", "dmn", xml.encode()),
+    )
+
+
+@pytest.mark.parametrize("language", [None, "Python"])
+@pytest.mark.parametrize("field", ["inputExpression", "inputEntry", "outputEntry"])
+def test_python_model_rejects_local_feel_declarations(language: str | None, field: str) -> None:
+    xml = policy_dmn(language).replace(f"<{field} ", f'<{field} expressionLanguage="FEEL" ')
+    with pytest.raises(ApiError) as raised:
+        compile_policy(xml)
+    assert raised.value.error_code == "process_instance_validation_error"
+    assert "Expected Python" in raised.value.message
+
+
+@pytest.mark.parametrize("language", ["FEEL", BFEEL])
+def test_switch_from_python_requires_rewriting_the_expression(language: str) -> None:
+    python = flag_policy("Python").replace("<text>2</text>", "<text>1 if flag else 0</text>")
+    assert run(*compile_policy(python, flag=True)) == {"flag": True, "points": 1}
+    xml = python.replace('expressionLanguage="Python"', f'expressionLanguage="{language}"')
+    with patch.object(PythonScriptEngine, "evaluate", side_effect=AssertionError("Unexpected Python expression")) as evaluate:
+        with pytest.raises(ApiError) as raised:
+            compile_policy(xml)
+        assert raised.value.error_code == "process_instance_validation_error"
+        assert "Unexpected FEEL token" in raised.value.message
+        spec, subprocesses = compile_policy(xml.replace("1 if flag else 0", "if flag then 1 else 0"), flag=True)
+        assert isinstance(spec.task_specs["rule"].dmnEngine, FeelDecision)
+        assert run(spec, subprocesses) == {"flag": True, "score": 1}
+        evaluate.assert_not_called()
+
+
+@pytest.mark.parametrize(("language", "override", "expected"), [("FEEL", BFEEL, 2), (BFEEL, "FEEL", 1)])
+def test_input_language_selects_the_matching_rule(language: str, override: str, expected: int) -> None:
+    xml = (
+        flag_policy(language)
+        .replace('typeRef="number"><text>4', 'typeRef="boolean"><text>not(flag)')
+        .replace("<text>-</text>", "<text>false</text>")
+        .replace("<text>2</text>", "<text>1</text>")
+        .replace(
+            "</decisionTable>",
+            '<rule id="nullRule"><inputEntry id="missing"><text>null</text></inputEntry>'
+            '<outputEntry id="other"><text>2</text></outputEntry></rule></decisionTable>',
+        )
+    )
+    edited = xml.replace("<inputExpression ", f'<inputExpression expressionLanguage="{override}" ')
+    assert run(*compile_policy(xml))["score"] == expected
+    assert run(*compile_policy(edited))["score"] == (2 if expected == 1 else 1)
 
 
 @pytest.mark.parametrize(
