@@ -1,6 +1,8 @@
+from dataclasses import asdict
 from operator import or_
 
 import flask.wrappers
+from flask import g
 from flask import jsonify
 from flask import make_response
 from sqlalchemy import and_
@@ -15,6 +17,8 @@ from spiffworkflow_backend.models.task import TaskModel
 from spiffworkflow_backend.models.task_definition import TaskDefinitionModel
 from spiffworkflow_backend.models.user import UserModel
 from spiffworkflow_backend.routes.process_api_blueprint import _find_process_instance_by_id_or_raise
+from spiffworkflow_backend.services.authorization_service import AuthorizationService
+from spiffworkflow_backend.services.dmn_trace import decision_trace
 
 
 def log_list(
@@ -141,7 +145,10 @@ def error_detail_show(
     process_instance_id: int,
     process_instance_event_id: int,
 ) -> flask.wrappers.Response:
-    process_instance_event = ProcessInstanceEventModel.query.filter_by(id=process_instance_event_id).first()
+    # The API resolver checks the model against the instance. Check the event against that same instance.
+    process_instance_event = ProcessInstanceEventModel.query.filter_by(
+        id=process_instance_event_id, process_instance_id=process_instance_id
+    ).first()
     if process_instance_event is None:
         raise ApiError(
             error_code="process_instance_event_cannot_be_found",
@@ -159,6 +166,12 @@ def error_detail_show(
         )
 
     error_details = process_instance_event.error_details[0]
+    if error_details.message.startswith("DMN decision failed") and AuthorizationService.user_has_permission(
+        g.user, "read", f"/dmn-traces/{modified_process_model_identifier}"
+    ):
+        response = make_response(jsonify({**asdict(error_details), "stacktrace": decision_trace(process_instance_event)}), 200)
+        response.cache_control.no_store = True
+        return response
     return make_response(jsonify(error_details), 200)
 
 

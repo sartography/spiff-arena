@@ -8,9 +8,12 @@ from typing import cast
 import requests
 from flask import current_app
 from lxml import etree  # type: ignore
+from SpiffWorkflow.bpmn.parser.ValidationException import ValidationException  # type: ignore
 
+from spiffworkflow_backend.exceptions.api_error import ApiError
 from spiffworkflow_backend.models.process_group import ProcessGroup
 from spiffworkflow_backend.models.process_model import ProcessModelInfo
+from spiffworkflow_backend.services.custom_parser import MyCustomParser
 from spiffworkflow_backend.services.process_model_service import ProcessModelService
 from spiffworkflow_backend.services.spec_file_service import SpecFileService
 
@@ -52,6 +55,16 @@ class InvalidFilestorePackageError(ImportError):
 
 
 class ProcessModelImportService:
+    @staticmethod
+    def _validate_decisions(files: dict[str, bytes]) -> None:
+        # Reject an invalid package before creating groups or replacing any of its files.
+        for path, contents in files.items():
+            if path.lower().endswith(".dmn"):
+                try:
+                    MyCustomParser().add_dmn_str(contents, filename=path)
+                except ValidationException as exc:
+                    raise ApiError("process_model_file_invalid", exc.args[0], file_name=path) from None
+
     @classmethod
     def import_filestore_file_update(cls, payload: dict[str, Any], process_group_id: str) -> list[ProcessModelInfo]:
         raw_file = payload.get("file")
@@ -76,8 +89,9 @@ class ProcessModelImportService:
 
     @classmethod
     def import_from_filestore_package(cls, package: dict[str, Any], process_group_id: str) -> list[ProcessModelInfo]:
-        process_group = cls._ensure_process_group(process_group_id)
         files = cls._filestore_files_relative_to_explicit_model(cls._filestore_files(package), package)
+        cls._validate_decisions(files)
+        process_group = cls._ensure_process_group(process_group_id)
         model_dirs = cls._filestore_model_dirs(files)
         process_models = []
 
@@ -311,6 +325,7 @@ class ProcessModelImportService:
 
         repo_info = cls._parse_github_url(url)
         files = cls._fetch_files_from_github(repo_info)
+        cls._validate_decisions(files)
         model_info = cls._extract_process_model_info(files)
         model_id = model_info.get("id") or cls._generate_id_from_url(url)
         full_process_model_id = f"{process_group.id}/{model_id}"
@@ -506,6 +521,7 @@ class ProcessModelImportService:
         process_group = ProcessModelService.get_process_group(process_group_id)
 
         files = cls._fetch_files_from_marketplace(alias)
+        cls._validate_decisions(files)
         model_info = cls._extract_process_model_info(files)
 
         model_id = model_info.get("id") or alias

@@ -9,6 +9,7 @@ from typing import Any
 
 from flask import current_app
 from lxml import etree  # type: ignore
+from SpiffWorkflow.bpmn.parser.ValidationException import ValidationException  # type: ignore
 
 from spiffworkflow_backend.exceptions.error import NotAuthorizedError
 from spiffworkflow_backend.models.db import db
@@ -107,7 +108,10 @@ class SpecFileService(FileSystemService):
             # to check permissions for call activities
             parser.get_process_dependencies()
         elif file_type.value == FileType.dmn.value:
-            parser.add_dmn_xml(ProcessModelService.get_etree_from_xml_bytes(binary_data))
+            try:
+                parser.add_dmn_str(binary_data, filename=file_name)
+            except ValidationException as exc:
+                raise ProcessModelFileInvalidError(exc.args[0]) from None
             sub_parsers = list(parser.dmn_parsers.values())
             parser_type = "decision"
         else:

@@ -14,6 +14,11 @@ from SpiffWorkflow.spiff.parser.task_spec import ServiceTaskParser
 
 from spiffworkflow_backend.data_stores import register_data_store_classes
 from spiffworkflow_backend.services.custom_service_task import CustomServiceTask
+from spiffworkflow_backend.services.dmn import PYTHON_HIT_POLICIES
+from spiffworkflow_backend.services.dmn import BusinessRuleTask
+from spiffworkflow_backend.services.dmn import DecisionValidationError
+from spiffworkflow_backend.services.dmn import decision_cancelled
+from spiffworkflow_backend.services.dmn import decision_location
 from spiffworkflow_backend.specs.start_event import StartEvent
 
 # A DMN file runs on the FEEL engine, in FEEL or B-FEEL, when its definitions element declares one of these
@@ -54,9 +59,6 @@ def declares_feel_language(model: Any) -> bool:
 # The Python engine returns the first matching rule for every hit policy except COLLECT, which it returns as lists
 # without aggregating them. That is what UNIQUE and FIRST mean, apart from UNIQUE not checking for a second match.
 # Other policies would quietly give a different answer than they promise, so a Python table cannot use them.
-PYTHON_HIT_POLICIES = ("UNIQUE", "FIRST", "COLLECT")
-
-
 def check_python_hit_policy(table: Any, node: etree._Element) -> None:
     if table.hit_policy in PYTHON_HIT_POLICIES and not table.aggregation:
         return
@@ -79,10 +81,25 @@ class FeelAdHocParser(AdHocParser):  # type: ignore
                 self.parse_node(node)
 
 
+class ArenaBusinessRuleTaskParser(BusinessRuleTaskParser):  # type: ignore
+    def create_task(self) -> Any:
+        # The upstream parser instantiates its own task class directly.
+        extensions = self.parse_extensions()
+        return self.spec_class(
+            self.spec,
+            self.bpmn_id,
+            dmnEngine=self.process_parser.parser.get_engine(self.get_decision_ref(self.node), self.node),
+            prescript=extensions.get("preScript"),
+            postscript=extensions.get("postScript"),
+            **self.bpmn_attributes,
+        )
+
+
 class MyCustomParser(SpiffBpmnParser):  # type: ignore
     """A BPMN and DMN parser that can also parse spiffworkflow-backend specific extensions."""
 
-    OVERRIDE_PARSER_CLASSES = SpiffBpmnParser.OVERRIDE_PARSER_CLASSES
+    OVERRIDE_PARSER_CLASSES = SpiffBpmnParser.OVERRIDE_PARSER_CLASSES.copy()
+    OVERRIDE_PARSER_CLASSES[full_tag("businessRuleTask")] = (ArenaBusinessRuleTaskParser, BusinessRuleTask)
     OVERRIDE_PARSER_CLASSES.update({full_tag("serviceTask"): (ServiceTaskParser, CustomServiceTask)})
 
     StartEvent.register_parser_class(OVERRIDE_PARSER_CLASSES)
@@ -91,6 +108,19 @@ class MyCustomParser(SpiffBpmnParser):  # type: ignore
     DATA_STORE_CLASSES: dict[str, Any] = {}
 
     register_data_store_classes(DATA_STORE_CLASSES)
+
+    def add_dmn_str(self, dmn_str: str | bytes, filename: str | None = None, *, import_namespaces: tuple[str, ...] = ()) -> Any:
+        """Use the shared reader for every import, including files found while resolving dependencies."""
+        if import_namespaces:
+            raise ValidationException("Arena does not support cross-model DMN imports.", file_name=filename)
+        try:
+            return super().add_dmn_str(dmn_str, filename)
+        except (ValidationException, ValueError, LookupError) as exc:
+            # XML errors and model parser diagnostics may include user-supplied text.
+            message = "Invalid DMN document. Check the declared DMN version and schema."
+            if isinstance(exc, ValidationException) and exc.args[0] == "DMN must not request an external resource":
+                message = "A DMN file cannot import other models yet or request external resources."
+            raise DecisionValidationError(message, file_name=filename) from None
 
     def feel_model(self, decision_ref: str | None) -> Any | None:
         """Return the DMN model that decision_ref names, if that model declares FEEL or B-FEEL."""
@@ -111,7 +141,13 @@ class MyCustomParser(SpiffBpmnParser):  # type: ignore
     def get_engine(self, decision_ref: str, node: etree._Element) -> Any:
         model = self.feel_model(decision_ref)
         if model is None:
-            engine = super().get_engine(decision_ref, node)
+            try:
+                engine = super().get_engine(decision_ref, node)
+            except ValidationException as exc:
+                if not isinstance(exc.__cause__, (SyntaxError, ValueError)):
+                    raise
+                location = decision_location(error=exc, decision_id=decision_ref.rpartition("#")[2])
+                raise DecisionValidationError(f"Invalid Python decision ({location})", file_name=exc.file_name) from None
             check_python_hit_policy(engine.decision_table, node)
             # A model switched back to Python can still contain FEEL overrides.
             # Refuse those expressions before any rule runs in the wrong language.
@@ -119,8 +155,8 @@ class MyCustomParser(SpiffBpmnParser):  # type: ignore
             engine.hit_policies = PYTHON_HIT_POLICIES
             try:
                 engine.check_support()
-            except ValueError as exception:
-                raise ValidationException(str(exception), node=node) from exception
+            except ValueError:
+                raise ValidationException("Expected Python for all expressions in a Python decision table.", node=node) from None
             return engine
         decision_id = decision_ref.rpartition("#")[2]
         if model.node.find("dmn:import", model.nsmap) is not None:
@@ -142,6 +178,8 @@ class MyCustomParser(SpiffBpmnParser):  # type: ignore
                 node=node,
             )
         try:
-            return model.bind(decision_id, (key,))
-        except ValueError as exception:
-            raise ValidationException(str(exception), node=node) from exception
+            return model.bind(decision_id, (key,), cancelled=decision_cancelled)
+        except (ValidationException, ValueError) as exception:
+            location = decision_location(error=exception, model=model, decision_id=decision_id)
+            reason = "Unexpected FEEL token" if "Unexpected FEEL token" in str(exception) else "Invalid FEEL decision"
+            raise DecisionValidationError(f"{reason} ({location})", file_name=model.filename) from None

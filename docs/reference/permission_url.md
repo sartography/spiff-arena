@@ -29,6 +29,15 @@ Process Group permissions control the access rights granted to users or entities
 
 These permissions relate to process models and assign permissions and access rights to users or entities specifically within a given process model.
 
+## DMN traces
+
+A user who can read event error details can see the ordinary decision diagnostic.
+To let an operator inspect a retained trace for one model, also grant `read` on
+`/dmn-traces/{modified_process_model_identifier}`. For example, use `/dmn-traces/finance:review` for `finance/review`.
+This permission applies to the existing event error details endpoint.
+Starting a process alone does not grant trace access. A wildcard read permission that covers this path also grants access.
+See [Diagnosing a failed decision](diagnosing-a-failed-decision) for retention settings.
+
 ## BASIC
 
 These permissions cover basic actions such as signing in to the site and completing tasks that are assigned to you.

@@ -15,6 +15,7 @@ from spiffworkflow_backend.models.file import FileType
 from spiffworkflow_backend.models.process_model import ProcessModelInfo
 from spiffworkflow_backend.models.reference_cache import ReferenceCacheModel
 from spiffworkflow_backend.services.custom_parser import MyCustomParser
+from spiffworkflow_backend.services.dmn import DecisionValidationError
 from spiffworkflow_backend.services.file_system_service import FileSystemService
 from spiffworkflow_backend.services.process_model_service import ProcessModelService
 from spiffworkflow_backend.services.spec_file_service import SpecFileService
@@ -53,29 +54,30 @@ class WorkflowSpecService:
         explicitly enable discovery of additional called-process dependencies.
         """
         parser = MyCustomParser()
-        for filename, file_type, data in files:
-            try:
-                if file_type == FileType.bpmn.value:
-                    bpmn: etree.Element = ProcessModelService.get_etree_from_xml_bytes(data)
-                    parser.add_bpmn_xml(bpmn, filename=filename)
-                elif file_type == FileType.dmn.value:
-                    dmn: etree.Element = ProcessModelService.get_etree_from_xml_bytes(data)
-                    parser.add_dmn_xml(dmn, filename=filename)
-            except XMLSyntaxError as exception:
-                raise ApiError.from_invalid_xml(filename, exception) from exception
-        if process_id is None or process_id == "":
-            raise ApiError(
-                error_code="no_primary_bpmn_error",
-                message=f"There is no primary BPMN process id defined for process_model {process_model_identifier}",
-            )
-        if resolve_repository_dependencies:
-            cls.update_spiff_parser_with_all_process_dependency_files(parser)
-
         try:
+            for filename, file_type, data in files:
+                try:
+                    if file_type == FileType.bpmn.value:
+                        bpmn: etree.Element = ProcessModelService.get_etree_from_xml_bytes(data)
+                        parser.add_bpmn_xml(bpmn, filename=filename)
+                    elif file_type == FileType.dmn.value:
+                        parser.add_dmn_str(data, filename=filename)
+                except XMLSyntaxError as exception:
+                    raise ApiError.from_invalid_xml(filename, exception) from exception
+            if process_id is None or process_id == "":
+                raise ApiError(
+                    error_code="no_primary_bpmn_error",
+                    message=f"There is no primary BPMN process id defined for process_model {process_model_identifier}",
+                )
+            if resolve_repository_dependencies:
+                cls.update_spiff_parser_with_all_process_dependency_files(parser)
+
             bpmn_process_spec = parser.get_spec(process_id)
 
             # returns a dict of {process_id: bpmn_process_spec}, otherwise known as an IdToBpmnProcessSpecMapping
             subprocesses = parser.get_subprocess_specs(process_id)
+        except DecisionValidationError as exc:
+            raise ApiError("process_instance_validation_error", exc.args[0], file_name=exc.file_name) from None
         except ValidationException as ve:
             raise ApiError(
                 error_code="process_instance_validation_error",

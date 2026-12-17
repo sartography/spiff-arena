@@ -28,6 +28,8 @@ from spiffworkflow_backend.exceptions.error import TokenInvalidError
 from spiffworkflow_backend.exceptions.error import TokenNotProvidedError
 from spiffworkflow_backend.exceptions.error import UserNotLoggedInError
 from spiffworkflow_backend.models.task import TaskModel
+from spiffworkflow_backend.services.dmn import decision_location
+from spiffworkflow_backend.services.dmn import decision_message
 from spiffworkflow_backend.services.task_service import TaskModelError
 from spiffworkflow_backend.services.task_service import TaskService
 
@@ -92,6 +94,9 @@ class ApiError(Exception):
         task_trace: list | None = None,
     ) -> ApiError:
         """Constructs an API Error with details pulled from the current task."""
+        if hasattr(task.task_spec, "dmnEngine"):
+            location = decision_location(task.task_spec.dmnEngine)
+            return cls("dmn_decision_error", f"DMN decision failed ({location})", status_code=status_code)
         instance = cls(error_code, message, status_code=status_code)
         instance.task_id = task.task_spec.name
         instance.task_name = task.task_spec.description
@@ -130,6 +135,8 @@ class ApiError(Exception):
         """Constructs an API Error with details pulled from the current task model."""
         instance = cls(error_code, message, status_code=status_code)
         task_definition = task_model.task_definition
+        if task_definition.typename == "BusinessRuleTask":
+            return cls("dmn_decision_error", "DMN decision failed", status_code=status_code)
         instance.task_id = task_definition.bpmn_identifier
         instance.task_name = task_definition.bpmn_name
         instance.line_number = line_number
@@ -201,6 +208,8 @@ class ApiError(Exception):
         so consolidating the error_code, and doing the best things
         we can with the data we have.
         """
+        if diagnostic := decision_message(exp):
+            return cls("dmn_decision_error", diagnostic)
         if isinstance(exp, WorkflowTaskException):
             # Note that WorkflowDataExceptions are also WorkflowTaskExceptions
             return ApiError.from_task(
@@ -260,6 +269,8 @@ def should_notify_sentry(exception: Exception) -> bool:
          make sure we'll have access, but there are some cases
          where it's more convenient to just make the call from the frontend and handle the 403 appropriately.
     """
+    if decision_message(exception):
+        return False
     if isinstance(exception, ApiError) and exception.error_code in {
         "invalid_token",
         "invalid_xml",
@@ -267,6 +278,7 @@ def should_notify_sentry(exception: Exception) -> bool:
         "process_instance_cannot_be_found",
         "process_instance_has_error_tasks",
         "process_instance_validation_error",
+        "process_model_file_invalid",
         "invalid_login",
         "missing_token",
         # A late or repeated connector callback for a task that already moved on.
@@ -295,6 +307,8 @@ def handle_exception(app: Flask, request: ConnexionRequest, exception: Exception
         set_user_sentry_context()
 
         sentry_link = None
+        if not isinstance(exception, ApiError) and (diagnostic := decision_message(exception)):
+            exception = ApiError("dmn_decision_error", diagnostic)
         if should_notify_sentry(exception):
             id = capture_exception(exception)
 
