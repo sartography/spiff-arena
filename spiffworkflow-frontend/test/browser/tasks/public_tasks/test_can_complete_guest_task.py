@@ -1,7 +1,7 @@
 from playwright.sync_api import expect, Page
 from helpers.login import login, logout, BASE_URL
 from helpers.debug import print_page_details
-from helpers.process_groups import switch_to_card_view
+from helpers.process_groups import open_process_group, switch_to_card_view
 
 PROCESS_GROUP = "Shared Resources"
 PROCESS_MODEL = "task-with-guest-form"
@@ -12,8 +12,7 @@ def start_process_and_get_public_link(page: Page) -> str:
     login(page, base_url=BASE_URL)
     page.goto(f"{BASE_URL}/process-groups")
     switch_to_card_view(page)
-    page.get_by_text(PROCESS_GROUP, exact=False).first.click()
-    expect(page.get_by_test_id(f"process-group-breadcrumb-{PROCESS_GROUP}"))
+    open_process_group(page, PROCESS_GROUP)
 
     # 2. Select the target process model
     page.get_by_test_id(f"process-model-card-{PROCESS_MODEL}").first.click()
