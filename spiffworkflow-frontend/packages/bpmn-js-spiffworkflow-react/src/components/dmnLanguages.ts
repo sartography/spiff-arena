@@ -1,18 +1,15 @@
 // @ts-expect-error TS(7016) FIXME: Could not find a declaration file
 import { SelectEntry } from '@bpmn-io/properties-panel';
+import { jsx, jsxs } from '@bpmn-io/properties-panel/preact/jsx-runtime';
 // @ts-expect-error TS(7016) FIXME: Could not find a declaration file
 import { useService } from 'dmn-js-properties-panel';
-import {
-  createVNode,
-  getFlagsForElementVnode,
-  type InfernoChildren,
-} from './dmnRenderer';
 
 // dmn-js exposes untyped viewer services. Keep the bindings here so the
 // modeler, file template and parser use the same language declarations.
 type Expression = {
   expressionLanguage?: string;
   $instanceOf(type: string): boolean;
+  set(name: string, value: unknown): void;
 };
 interface Clause {
   label?: string;
@@ -31,7 +28,6 @@ interface Decision extends Expression {
   id: string;
   name?: string;
   decisionLogic?: Logic;
-  $parent?: Definitions;
 }
 interface Definitions extends Expression {
   drgElement?: Decision[];
@@ -42,22 +38,15 @@ interface Editor {
 interface Element<T> {
   businessObject: T;
 }
-interface Modeling {
-  updateModdleProperties(
-    element: object,
-    target: Expression,
-    props: object,
-  ): void;
-}
-interface MenuContext {
-  contextMenuType: string;
-  input: { inputExpression?: Expression };
-  id: string;
+interface Declared {
+  expression: Expression;
+  where: string;
 }
 type Choice = [string, string];
 
 const BFEEL = 'https://www.omg.org/spec/DMN/20240513/B-FEEL/';
 const DIALECTS = ['FEEL', 'B-FEEL'];
+const CLEAR = 'dmn.clearExpressionLanguages';
 
 function languageName(value?: string) {
   if (value === BFEEL) return 'B-FEEL';
@@ -79,35 +68,14 @@ function modelLanguage(definitions?: Expression) {
   return languageName(definitions?.expressionLanguage) ?? 'Python';
 }
 
-function stored(choice: string) {
-  if (choice === 'B-FEEL') return BFEEL;
-  return choice || undefined;
-}
-
-// An expression can follow the model or use the other FEEL dialect. The
-// model's own language is not offered: declaring it again changes nothing,
-// and dmn-js would then edit the expression as an unknown language.
-function overrideChoices(base: string, local?: string) {
-  const choices: Choice[] = [['', `Model default (${base})`]];
-  if (DIALECTS.includes(base)) {
-    DIALECTS.filter((name) => name !== base).forEach((name) =>
-      choices.push([name, name]),
-    );
-  }
-  const supported = choices.length;
-  if (local && !choices.some(([key]) => key === local)) {
-    choices.push([local, local]);
-  }
-  return { choices, supported };
-}
-
-// Where a Python model still declares another language. The backend refuses
-// these when a process starts, so list them while the model is edited.
-export function nonPythonExpressions(definitions?: Definitions): string[] {
-  const found: string[] = [];
+// The language is set for the whole file. These are the expressions in it
+// that still declare their own, from files written before that rule.
+export function declaredLanguages(definitions?: Definitions): Declared[] {
+  const found: Declared[] = [];
   const check = (expression: Expression | undefined, where: string) => {
-    const name = languageName(expression?.expressionLanguage);
-    if (name != null && name !== 'Python') found.push(where);
+    if (expression?.expressionLanguage != null) {
+      found.push({ expression, where });
+    }
   };
   (definitions?.drgElement ?? []).forEach((decision) => {
     if (!decision.$instanceOf('dmn:Decision')) return;
@@ -153,23 +121,9 @@ export function nonPythonExpressions(definitions?: Definitions): string[] {
   return found;
 }
 
-export function tableLanguages() {
-  function node(
-    tag: string,
-    className: string | null,
-    children: InfernoChildren,
-    props?: object,
-  ) {
-    return createVNode(
-      getFlagsForElementVnode(tag),
-      tag,
-      className,
-      children,
-      0,
-      props,
-    );
-  }
-
+// For the decision table and literal expression editors. They follow the
+// file's language and offer no menu to change it per column or cell.
+export function fileLanguages() {
   // Resolve the live definitions on every read. The same viewer can open
   // another decision, and undo can change the model language.
   function languages(parent: Editor) {
@@ -180,87 +134,16 @@ export function tableLanguages() {
       const value = DIALECTS.includes(label) ? 'feel' : label.toLowerCase();
       return { label, value };
     };
-    return { getDefault, getLabel: languageName };
-  }
-
-  function menus(
-    components: {
-      onGetComponent(
-        name: string,
-        render: (context: MenuContext) => unknown,
-      ): void;
-    },
-    registry: { get(id: string): { businessObject: Expression } | undefined },
-    modeling: {
-      editExpressionLanguage(target: Expression, value?: string): void;
-    },
-    contextMenu: { close(): void },
-    languages: { getDefault(): { label: string } },
-  ) {
-    function picker(expression: Expression, className: string) {
-      const local = languageName(expression.expressionLanguage);
-      const { choices, supported } = overrideChoices(
-        languages.getDefault().label,
-        local,
-      );
-      const select = node(
-        'select',
-        'dms-input',
-        choices.map(([value, label], index) =>
-          node('option', null, label, {
-            value,
-            disabled: index >= supported,
-          }),
-        ),
-        {
-          'aria-label': 'Expression language',
-          disabled: choices.length === 1,
-          value: local ?? '',
-          onChange(event: Event) {
-            const { value } = event.target as HTMLSelectElement;
-            modeling.editExpressionLanguage(expression, stored(value));
-            contextMenu.close();
-          },
-        },
-      );
-      return node('label', className, [
-        node('span', 'dms-label', 'Expression language'),
-        select,
-      ]);
-    }
-
-    components.onGetComponent('context-menu', ({ contextMenuType, input }) => {
-      const expression = input?.inputExpression;
-      if (contextMenuType === 'input-edit' && expression) {
-        return () => picker(expression, 'context-menu-container ref-language');
-      }
-    });
-    components.onGetComponent('context-menu-cell-additional', ({ id }) => {
-      const cell = registry.get(id)?.businessObject;
-      if (
-        cell?.$instanceOf('dmn:LiteralExpression') ||
-        cell?.$instanceOf('dmn:UnaryTests')
-      ) {
-        return picker(cell, 'context-menu-group-entry expression-language');
-      }
-    });
+    // No choices: the literal expression editor then shows no language row.
+    return { getDefault, getLabel: languageName, getAll: () => [] };
   }
 
   return {
     additionalModules: [
       {
         expressionLanguages: ['factory', ['_parent', languages]],
-        expressionLanguage: [
-          'type',
-          [
-            'components',
-            'elementRegistry',
-            'modeling',
-            'contextMenu',
-            'expressionLanguages',
-            menus,
-          ],
-        ],
+        // Replaces dmn-js's per-column and per-cell language menus.
+        expressionLanguage: ['value', null],
       },
     ],
   };
@@ -285,12 +168,44 @@ class OpenedLanguage {
   }
 }
 
-function options(choices: Choice[], supported: number) {
-  return choices.map(([value, label], index) => ({
-    value,
-    label,
-    disabled: index >= supported,
-  }));
+// Clear every local declaration in one undoable step.
+class ClearLanguagesHandler {
+  // eslint-disable-next-line class-methods-use-this
+  execute(context: {
+    element: object;
+    declared: Declared[];
+    old?: (string | undefined)[];
+  }) {
+    context.old = context.declared.map(
+      ({ expression }) => expression.expressionLanguage,
+    );
+    context.declared.forEach(({ expression }) =>
+      expression.set('expressionLanguage', undefined),
+    );
+    return [context.element];
+  }
+
+  // eslint-disable-next-line class-methods-use-this
+  revert(context: {
+    element: object;
+    declared: Declared[];
+    old?: (string | undefined)[];
+  }) {
+    context.declared.forEach(({ expression }, index) =>
+      expression.set('expressionLanguage', context.old?.[index]),
+    );
+    return [context.element];
+  }
+}
+
+class ClearLanguages {
+  static $inject = ['commandStack'];
+
+  constructor(commandStack: {
+    registerHandler(name: string, handler: unknown): void;
+  }) {
+    commandStack.registerHandler(CLEAR, ClearLanguagesHandler);
+  }
 }
 
 function ModelLanguage({
@@ -300,7 +215,7 @@ function ModelLanguage({
   element: Element<Definitions>;
   id: string;
 }) {
-  const modeling: Modeling = useService('modeling');
+  const modeling = useService('modeling');
   const opened: OpenedLanguage = useService('dmnOpenedLanguage');
   const definitions = element.businessObject;
   const declared = languageName(definitions.expressionLanguage);
@@ -316,14 +231,6 @@ function ModelLanguage({
   if (base === 'Python') description = 'Python applies to the whole model.';
   else if (loaded === 'Python')
     description = `Rewrite Python expressions in ${base} before running.`;
-  const validate = (value: string) => {
-    if (value !== '' && value !== 'Python') return null;
-    const found = nonPythonExpressions(definitions);
-    if (!found.length) return null;
-    const shown = found.slice(0, 3).join('; ');
-    const more = found.length > 3 ? ` and ${found.length - 3} more` : '';
-    return `A Python model cannot run expressions that declare another language. Set these to the model default: ${shown}${more}.`;
-  };
   return SelectEntry({
     element,
     id,
@@ -332,38 +239,54 @@ function ModelLanguage({
     getValue: () => declared ?? '',
     setValue: (value: string) =>
       modeling.updateModdleProperties(element, definitions, {
-        expressionLanguage: stored(value),
+        expressionLanguage: value === 'B-FEEL' ? BFEEL : value || undefined,
       }),
-    getOptions: () => options(choices, supported),
-    validate,
+    getOptions: () =>
+      choices.map(([value, label], index) => ({
+        value,
+        label,
+        disabled: index >= supported,
+      })),
   });
 }
 
-function LiteralLanguage({
+function DeclaredLanguages({
   element,
   id,
 }: {
-  element: Element<Decision>;
+  element: Element<Definitions>;
   id: string;
 }) {
-  const modeling: Modeling = useService('modeling');
-  const logic = element.businessObject.decisionLogic!;
-  const local = languageName(logic.expressionLanguage);
-  const { choices, supported } = overrideChoices(
-    modelLanguage(element.businessObject.$parent),
-    local,
-  );
-  return SelectEntry({
-    element,
-    id,
-    label: 'Expression language',
-    getValue: () => local ?? '',
-    setValue: (value: string) =>
-      modeling.updateModdleProperties(element, logic, {
-        expressionLanguage: stored(value),
+  const commandStack = useService('commandStack');
+  const definitions = element.businessObject;
+  const declared = declaredLanguages(definitions);
+  if (!declared.length) return null;
+  const python = modelLanguage(definitions) === 'Python';
+  const shown = declared
+    .slice(0, 3)
+    .map(({ where }) => where)
+    .join('; ');
+  const more = declared.length > 3 ? ` and ${declared.length - 3} more` : '';
+  const message = python
+    ? 'A Python model cannot run expressions that declare another language'
+    : 'These expressions declare their own language';
+  return jsxs('div', {
+    class: 'bio-properties-panel-entry',
+    'data-entry-id': id,
+    children: [
+      jsx('div', {
+        class: python
+          ? 'bio-properties-panel-error'
+          : 'bio-properties-panel-description',
+        children: `${message}: ${shown}${more}.`,
       }),
-    getOptions: () => options(choices, supported),
-    disabled: choices.length === 1,
+      jsx('button', {
+        type: 'button',
+        class: 'dmn-clear-languages',
+        onClick: () => commandStack.execute(CLEAR, { element, declared }),
+        children: 'Use the model language everywhere',
+      }),
+    ],
   });
 }
 
@@ -378,34 +301,24 @@ class LanguagePropertiesProvider {
   }
 
   // eslint-disable-next-line class-methods-use-this
-  getGroups(element: Element<Expression & { decisionLogic?: Expression }>) {
+  getGroups(element: Element<Expression>) {
     return (groups: { id: string; entries: object[] }[]) => {
       const general = groups.find((group) => group.id === 'general');
-      const bo = element.businessObject;
-      if (!general) return groups;
-      if (bo.$instanceOf('dmn:Definitions')) {
-        general.entries.push({
-          id: 'expressionLanguage',
-          component: ModelLanguage,
-        });
-      } else if (
-        bo.$instanceOf('dmn:Decision') &&
-        bo.decisionLogic?.$instanceOf('dmn:LiteralExpression')
-      ) {
-        general.entries.push({
-          id: 'literalExpressionLanguage',
-          component: LiteralLanguage,
-        });
+      if (general && element.businessObject.$instanceOf('dmn:Definitions')) {
+        general.entries.push(
+          { id: 'expressionLanguage', component: ModelLanguage },
+          { id: 'declaredExpressionLanguages', component: DeclaredLanguages },
+        );
       }
       return groups;
     };
   }
 }
 
-// For the DRD properties panel: the model language on the definitions, and
-// the language of a decision whose logic is a literal expression.
+// For the DRD properties panel: the model language, set on the definitions.
 export const DmnLanguagePropertiesModule = {
-  __init__: ['dmnLanguagePropertiesProvider'],
+  __init__: ['dmnLanguagePropertiesProvider', 'dmnClearLanguages'],
   dmnLanguagePropertiesProvider: ['type', LanguagePropertiesProvider],
   dmnOpenedLanguage: ['type', OpenedLanguage],
+  dmnClearLanguages: ['type', ClearLanguages],
 };

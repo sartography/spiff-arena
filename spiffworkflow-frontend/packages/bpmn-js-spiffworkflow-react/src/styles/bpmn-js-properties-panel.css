@@ -241,11 +241,9 @@
     --feel-popup-gutters-background-color: #2b2b2b;
 }
 
-/* The properties panel replaces the modeler's free-text literal language. */
+/* The language is set for the whole file, in the DRD properties panel. */
 .dmn-editor .literal-expression-properties tr:has(.expression-language-select) { display: none; }
-.dmn-editor .context-menu select[aria-label="Expression language"] {
-  display: block;
-  width: 100%;
-  min-width: 160px;
+.dmn-clear-languages {
+  margin-top: 6px;
   font: inherit;
 }

@@ -1,4 +1,4 @@
-import { fireEvent, waitFor, within } from '@testing-library/react';
+import { fireEvent, within } from '@testing-library/react';
 import { readFileSync } from 'node:fs';
 import { beforeAll, afterEach, describe, expect, it, vi } from 'vitest';
 // @ts-expect-error The bundled modeler ships without type declarations.
@@ -10,7 +10,7 @@ import {
 } from '@bpmn-io/properties-panel/preact';
 import {
   DmnLanguagePropertiesModule,
-  tableLanguages,
+  fileLanguages,
 } from '../../packages/bpmn-js-spiffworkflow-react/src/components/dmnLanguages';
 
 // jsdom cannot draw the DRD, so render the panel entries on their own with
@@ -28,6 +28,10 @@ type Entry = {
   id: string;
   component: FunctionComponent<{ id: string; element: object }>;
 };
+type Handler = {
+  execute(context: object): void;
+  revert(context: object): void;
+};
 const [, Provider] =
   DmnLanguagePropertiesModule.dmnLanguagePropertiesProvider as [
     string,
@@ -39,7 +43,31 @@ const [, Opened] = DmnLanguagePropertiesModule.dmnOpenedLanguage as [
   string,
   new () => object,
 ];
+const [, ClearLanguages] = DmnLanguagePropertiesModule.dmnClearLanguages as [
+  string,
+  new (commandStack: object) => object,
+];
 const provider = new Provider({ registerProvider() {} });
+const handlers: Record<string, Handler> = {};
+// Registers the clear command's handler, as dmn-js does with its injector.
+Reflect.construct(ClearLanguages, [
+  {
+    registerHandler(name: string, Type: new () => Handler) {
+      handlers[name] = new Type();
+    },
+  },
+]);
+const done: [string, object][] = [];
+services.commandStack = {
+  execute(name: string, context: object) {
+    handlers[name].execute(context);
+    done.push([name, context]);
+  },
+  undo() {
+    const [name, context] = done.pop()!;
+    handlers[name].revert(context);
+  },
+};
 services.modeling = {
   updateModdleProperties(_: object, target: Moddle, props: object) {
     Object.entries(props).forEach(([name, value]) => target.set(name, value));
@@ -95,23 +123,25 @@ describe('DMN language selection', () => {
   const container = document.createElement('div');
   const panel = document.createElement('div');
   let modeler: InstanceType<typeof DmnModeler>;
-  // The table menus listen for change events, the properties panel for input.
-  const change = (element: HTMLElement, value: string) => {
-    fireEvent.change(element, { target: { value } });
+  // The properties panel listens for input events.
+  const change = (element: HTMLElement, value: string) =>
     fireEvent.input(element, { target: { value } });
-  };
   const save = async (): Promise<string> => (await modeler.saveXML()).xml;
   const open = async (xml: string) => {
     modeler?.destroy();
     container.replaceChildren();
     document.body.append(container, panel);
     services.dmnOpenedLanguage = new Opened();
-    modeler = new DmnModeler({ container, decisionTable: tableLanguages() });
+    modeler = new DmnModeler({
+      container,
+      decisionTable: fileLanguages(),
+      literalExpression: fileLanguages(),
+    });
     await modeler.importXML(xml);
   };
-  // Render what the DRD properties panel shows for a model element.
-  const properties = (businessObject: Moddle) => {
-    const element = { businessObject };
+  // Render what the DRD properties panel shows for the definitions.
+  const model = () => {
+    const element = { businessObject: modeler.getDefinitions() };
     const [group] = provider.getGroups(element)([
       { id: 'general', entries: [] },
     ]);
@@ -122,21 +152,8 @@ describe('DMN language selection', () => {
     );
     return within(panel).getByLabelText('Expression language');
   };
-  const model = async () => properties(modeler.getDefinitions());
-  const menu = async (id: string) => {
-    if (id === 'input') {
-      fireEvent.doubleClick(container.querySelector('th.input-cell')!);
-    } else {
-      fireEvent.contextMenu(
-        container.querySelector(`td[data-element-id="${id}"]`)!,
-      );
-    }
-    return within(container).getByLabelText('Expression language', {
-      selector: '.context-menu select',
-    });
-  };
-  const optionLabels = (select: HTMLElement) =>
-    Array.from((select as HTMLSelectElement).options, (option) => option.text);
+  const languageAttributes = (xml: string) =>
+    xml.match(/expressionLanguage=/g)?.length ?? 0;
 
   afterEach(() => {
     modeler?.destroy();
@@ -155,117 +172,117 @@ describe('DMN language selection', () => {
     expect(root.getAttribute('expressionLanguage')).toBe('FEEL');
   });
 
-  it('leaves an undeclared file alone and offers Python only for the whole model', async () => {
+  it('leaves an undeclared file alone until a language is chosen', async () => {
     await open(legacy);
-    expect(await model()).toHaveDisplayValue('Python (legacy)');
+    expect(model()).toHaveDisplayValue('Python (legacy)');
+    expect(panel).toHaveTextContent('Python applies to the whole model.');
     expect(await save()).not.toContain('expressionLanguage=');
-    change(await model(), 'Python');
+    change(model(), 'Python');
     expect(await save()).toContain('expressionLanguage="Python"');
-    expect(await menu('answer')).toBeDisabled();
   });
 
-  it('preserves versioned FEEL declarations when editing a cell', async () => {
+  it('offers no language menu for a column or cell', async () => {
+    // dmn-js offers its own menu for an expression that declares a language.
+    await open(
+      declare(legacy, 'FEEL')
+        .replace(
+          '<inputEntry id="test">',
+          `<inputEntry id="test" expressionLanguage="${business}">`,
+        )
+        .replace(
+          '<inputExpression id="expr">',
+          '<inputExpression id="expr" expressionLanguage="FEEL">',
+        ),
+    );
+    fireEvent.contextMenu(
+      container.querySelector('td[data-element-id="test"]')!,
+    );
+    fireEvent.doubleClick(container.querySelector('th.input-cell')!);
+    expect(container).not.toHaveTextContent(/expression language/i);
+  });
+
+  it('keeps a versioned FEEL declaration', async () => {
     const uri = 'https://www.omg.org/spec/DMN/20230324/FEEL/';
     await open(declare(legacy, uri));
-    expect(await model()).toHaveValue('FEEL');
-    change(await menu('test'), 'B-FEEL');
-    const saved = await save();
-    expect(saved).toContain(`expressionLanguage="${uri}"`);
-    expect(saved).toContain(`expressionLanguage="${business}"`);
+    expect(model()).toHaveValue('FEEL');
+    expect(await save()).toContain(`expressionLanguage="${uri}"`);
   });
 
   it('distinguishes an invalid bare B-FEEL declaration from the supported URI', async () => {
     await open(declare(legacy, 'B-FEEL'));
-    expect(await model()).toHaveDisplayValue(/Unsupported.*B-FEEL/);
+    expect(model()).toHaveDisplayValue(/Unsupported.*B-FEEL/);
     expect(await save()).toContain('expressionLanguage="B-FEEL"');
-    change(await model(), 'B-FEEL');
+    change(model(), 'B-FEEL');
     expect(await save()).toContain(`expressionLanguage="${business}"`);
   });
 
   it.each([
-    ['FEEL', 'B-FEEL', business],
-    ['B-FEEL', 'FEEL', 'FEEL'],
+    ['FEEL', true],
+    [business, true],
+    ['Python', false],
   ])(
-    'offers only the other dialect as an override in a %s model',
-    async (base, local, declaration) => {
-      await open(legacy);
-      change(await model(), base);
-      const ids = ['input', 'test', 'answer'];
-      for (const id of ids) {
-        const picker = await menu(id);
-        expect(optionLabels(picker)).toEqual([
-          `Model default (${base})`,
-          local,
-        ]);
-        change(picker, local);
-      }
-      const saved = await save();
-      expect(saved.split(`expressionLanguage="${declaration}"`)).toHaveLength(
-        4,
-      );
-      await open(saved);
-      expect(await model()).toHaveValue(base);
-      for (const id of ids) {
-        const picker = await menu(id);
-        expect(picker).toHaveValue(local);
-        change(picker, '');
-      }
-      const cleared = await save();
-      expect(cleared.match(/expressionLanguage=/g)).toHaveLength(1);
-    },
-  );
-
-  it.each(['FEEL', business])(
-    'edits cells of a %s model with the FEEL editor',
-    async (language) => {
+    'edits cells of a %s model with the FEEL editor: %s',
+    async (language, feel) => {
       await open(declare(legacy, language));
       const cell = container.querySelector('td[data-element-id="test"]')!;
-      expect(cell.querySelector('.feel-editor')).not.toBeNull();
+      expect(cell.querySelector('.feel-editor') !== null).toBe(feel);
     },
   );
 
-  it('lists expressions a Python model cannot run', async () => {
-    await open(
-      declare(legacy, 'FEEL').replace(
-        '<inputEntry id="test">',
-        `<inputEntry id="test" expressionLanguage="${business}">`,
-      ),
-    );
-    change(await model(), 'Python');
-    await model();
-    const error = await within(panel).findByText(/cannot run/);
-    expect(error).toHaveTextContent('Score, rule 1, not(flag)');
-    change(await menu('test'), '');
-    await model();
-    await waitFor(() =>
-      expect(within(panel).queryByText(/cannot run/)).toBeNull(),
-    );
+  it('shows no language row for a literal expression', async () => {
+    await open(literal);
+    expect(container.querySelector('.literal-expression')).not.toBeNull();
+    expect(container.querySelector('.expression-language-select')).toBeNull();
   });
+
+  it.each([
+    ['Python', 'bio-properties-panel-error'],
+    ['FEEL', 'bio-properties-panel-description'],
+  ])(
+    'lists and clears expressions that declare their own language in a %s model',
+    async (language, style) => {
+      const xml = declare(legacy, language)
+        .replace(
+          '<inputEntry id="test">',
+          `<inputEntry id="test" expressionLanguage="${business}">`,
+        )
+        .replace(
+          '<inputExpression id="expr">',
+          '<inputExpression id="expr" expressionLanguage="FEEL">',
+        );
+      await open(xml);
+      model();
+      const listed = within(panel).getByText(/declare/);
+      expect(listed).toHaveClass(style);
+      expect(listed).toHaveTextContent(
+        'Score, not(flag); Score, rule 1, not(flag).',
+      );
+      fireEvent.click(
+        within(panel).getByRole('button', {
+          name: 'Use the model language everywhere',
+        }),
+      );
+      expect(languageAttributes(await save())).toBe(1);
+      model();
+      expect(within(panel).queryByText(/declare/)).toBeNull();
+      (services.commandStack as { undo(): void }).undo();
+      expect(languageAttributes(await save())).toBe(3);
+    },
+  );
 
   it('keeps the rewrite hint when saving re-imports the same file', async () => {
     const rewrite = 'Rewrite Python expressions in FEEL before running.';
     await open(legacy);
-    change(await model(), 'FEEL');
-    await model();
+    change(model(), 'FEEL');
+    model();
     expect(panel).toHaveTextContent(rewrite);
     await modeler.importXML(await save());
-    await model();
+    model();
     expect(panel).toHaveTextContent(rewrite);
     await modeler.importXML(
       declare(legacy, 'FEEL').replace('id="score"', 'id="other"'),
     );
-    await model();
+    model();
     expect(panel).not.toHaveTextContent(rewrite);
-  });
-
-  it('sets a literal expression language on its decision', async () => {
-    await open(literal);
-    const [decision] = modeler.getDefinitions().drgElement;
-    const picker = properties(decision);
-    expect(optionLabels(picker)).toEqual(['Model default (FEEL)', 'B-FEEL']);
-    change(picker, 'B-FEEL');
-    expect(await save()).toMatch(
-      new RegExp(`<literalExpression [^>]*expressionLanguage="${business}"`),
-    );
   });
 });
