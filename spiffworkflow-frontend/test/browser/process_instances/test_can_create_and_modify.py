@@ -2,7 +2,7 @@ import re
 from playwright.sync_api import expect, Page
 
 from helpers.login import login, logout, BASE_URL
-from helpers.process_groups import switch_to_card_view
+from helpers.process_groups import open_process_group, switch_to_card_view
 
 
 def save_process_model_file(page):
@@ -54,14 +54,7 @@ def test_can_create_and_modify(page: Page):
     # 2. Navigate to the process model show page
     page.goto(f"{BASE_URL}/process-groups")
     switch_to_card_view(page)
-    page.get_by_text("Shared Resources", exact=False).first.click()
-    expect(
-        page.get_by_test_id("process-group-breadcrumb-Shared Resources")
-    ).to_be_visible()
-    page.get_by_text("Acceptance Tests Group One", exact=False).first.click()
-    expect(
-        page.get_by_test_id("process-group-breadcrumb-Acceptance Tests Group One")
-    ).to_be_visible()
+    open_process_group(page, "Shared Resources", "Acceptance Tests Group One")
     model_name = "Acceptance Tests Model 1"
     page.get_by_test_id(f"process-model-card-{model_name}").first.click()
     expect(

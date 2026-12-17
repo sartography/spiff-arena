@@ -25,7 +25,7 @@ from playwright.sync_api import Page, expect
 
 from helpers.accessibility import assert_no_violations
 from helpers.login import BASE_URL, login, logout
-from helpers.process_groups import switch_to_card_view
+from helpers.process_groups import open_process_group, switch_to_card_view
 
 
 def test_login_page_has_no_wcag_violations(page: Page) -> None:
@@ -67,8 +67,7 @@ def test_process_model_show_has_no_wcag_violations(page: Page) -> None:
     login(page)
     page.goto(f"{BASE_URL}/process-groups")
     switch_to_card_view(page)
-    page.get_by_text("Shared Resources", exact=False).first.click()
-    page.get_by_text("Acceptance Tests Group One", exact=False).first.click()
+    open_process_group(page, "Shared Resources", "Acceptance Tests Group One")
     page.get_by_test_id("process-model-card-Acceptance Tests Model 1").first.click()
     expect(
         page.get_by_text("Process Model: Acceptance Tests Model 1", exact=False)
@@ -106,7 +105,7 @@ def test_guest_task_form_has_no_wcag_violations(page: Page) -> None:
     login(page)
     page.goto(f"{BASE_URL}/process-groups")
     switch_to_card_view(page)
-    page.get_by_text("Shared Resources", exact=False).first.click()
+    open_process_group(page, "Shared Resources")
     page.get_by_test_id("process-model-card-task-with-guest-form").first.click()
     start_button = page.get_by_test_id("start-process-instance").first
     expect(start_button).to_be_visible(timeout=10000)

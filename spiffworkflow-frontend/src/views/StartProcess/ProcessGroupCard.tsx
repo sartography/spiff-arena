@@ -38,6 +38,7 @@ export default function ProcessGroupCard({
   return (
     <Card
       elevation={0}
+      data-testid={`process-group-card-${group.display_name}`}
       sx={{
         padding: 2,
         display: 'flex',

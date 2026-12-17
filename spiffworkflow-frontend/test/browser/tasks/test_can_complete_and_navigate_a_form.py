@@ -2,7 +2,7 @@ import re
 from playwright.sync_api import expect, Page
 
 from helpers.login import login, logout, BASE_URL
-from helpers.process_groups import switch_to_card_view
+from helpers.process_groups import open_process_group, switch_to_card_view
 
 
 def submit_input_into_form_field(
@@ -56,14 +56,7 @@ def test_can_complete_and_navigate_a_form(page: Page):
     # 2-5. Navigate to the process model and start instance
     page.goto(f"{BASE_URL}/process-groups")
     switch_to_card_view(page)
-    page.get_by_text(parent_group, exact=False).first.click()
-    expect(
-        page.get_by_test_id(f"process-group-breadcrumb-{parent_group}")
-    ).to_be_visible()
-    page.get_by_text(child_group, exact=False).first.click()
-    expect(
-        page.get_by_test_id(f"process-group-breadcrumb-{child_group}")
-    ).to_be_visible()
+    open_process_group(page, parent_group, child_group)
     page.get_by_test_id(f"process-model-card-{model_display_name}").first.click()
     expect(
         page.get_by_text(f"Process Model: {model_display_name}", exact=False)
