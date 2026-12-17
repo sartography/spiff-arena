@@ -10,6 +10,9 @@ type Expression = {
   expressionLanguage?: string;
   $instanceOf(type: string): boolean;
 };
+interface Definitions extends Expression {
+  drgElement?: { id: string }[];
+}
 interface Editor {
   getDefinitions(): Expression;
   getActiveView(): {
@@ -19,7 +22,11 @@ interface Editor {
   getActiveViewer(): Viewer;
   on(
     name: string,
-    callback: (event: { viewer: Viewer; error?: Error }) => void,
+    callback: (event: {
+      viewer: Viewer;
+      error?: Error;
+      definitions?: Definitions;
+    }) => void,
   ): void;
 }
 interface Viewer {
@@ -218,7 +225,10 @@ export function languageBar(editor: Editor) {
     ['FEEL', 'FEEL'],
     ['B-FEEL', 'B-FEEL'],
   ];
+  // The model language when the file was opened. Saving re-imports the same
+  // file, so keep it until another file is opened.
   let initial: string;
+  let opened: string | undefined;
   function sync() {
     const active = editor.getActiveView();
     const definitions = editor.getDefinitions();
@@ -279,13 +289,18 @@ export function languageBar(editor: Editor) {
       );
   };
   bar.hidden = true;
+  editor.on('import.parse.complete', ({ definitions }) => {
+    const decisions = definitions?.drgElement?.map(({ id }) => id).join(' ');
+    if (decisions !== opened) {
+      opened = decisions;
+      initial = languageName(definitions?.expressionLanguage) ?? 'Python';
+    }
+  });
   editor.on('import.done', ({ error }) => {
     if (error) {
       bar.hidden = true;
       return;
     }
-    initial =
-      languageName(editor.getDefinitions().expressionLanguage) ?? 'Python';
     sync();
   });
   editor.on('views.changed', sync);

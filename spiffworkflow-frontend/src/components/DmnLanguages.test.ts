@@ -119,6 +119,16 @@ describe('DMN language selection', () => {
     expect(await save()).toContain(`expressionLanguage="${business}"`);
   });
 
+  it('keeps the rewrite hint when saving re-imports the same file', async () => {
+    const hint = () => within(container).getByRole('status');
+    await open(legacy);
+    change(model(), 'FEEL');
+    const rewrite = 'Rewrite Python expressions in FEEL before running.';
+    expect(hint()).toHaveTextContent(rewrite);
+    await modeler.importXML(await save());
+    expect(hint()).toHaveTextContent(rewrite);
+  });
+
   it.each([
     ['FEEL', 'B-FEEL', business],
     ['B-FEEL', 'FEEL', 'FEEL'],
