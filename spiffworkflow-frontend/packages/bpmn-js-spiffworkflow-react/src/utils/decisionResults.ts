@@ -83,6 +83,24 @@ function sameResultField(before: Element, after: Element) {
   );
 }
 
+// The Result Variable field in the properties panel shows one plain field
+// and saves one or none. Changes between such fields are the user's own.
+function editableResult(fields: Element[]) {
+  return (
+    fields.length <= 1 &&
+    fields.every(
+      (field) =>
+        field.localName === 'resultVariable' &&
+        field.attributes.length === 0 &&
+        Array.from(field.childNodes).every(
+          (node) =>
+            node.nodeType === Node.TEXT_NODE ||
+            node.nodeType === Node.CDATA_SECTION_NODE,
+        ),
+    )
+  );
+}
+
 export function checkDecisionResults(source: string, saved: string) {
   if (!/resultvariable/i.test(source)) {
     return;
@@ -92,6 +110,9 @@ export function checkDecisionResults(source: string, saved: string) {
   for (const [id, fields] of decisionResults(source)) {
     const after = current.get(id);
     if (!fields.length || !after) {
+      continue;
+    }
+    if (editableResult(fields) && editableResult(after)) {
       continue;
     }
     // The compiler validates FEEL. Here even blank or repeated fields must
