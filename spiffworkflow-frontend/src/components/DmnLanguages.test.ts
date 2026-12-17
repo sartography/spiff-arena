@@ -11,6 +11,7 @@ import {
 import {
   DmnLanguagePropertiesModule,
   fileLanguages,
+  openDmnFile,
 } from '../../packages/bpmn-js-spiffworkflow-react/src/components/dmnLanguages';
 
 // jsdom cannot draw the DRD, so render the panel entries on their own with
@@ -41,7 +42,7 @@ const [, Provider] =
   ];
 const [, Opened] = DmnLanguagePropertiesModule.dmnOpenedLanguage as [
   string,
-  new () => object,
+  new (editor: object) => object,
 ];
 const [, ClearLanguages] = DmnLanguagePropertiesModule.dmnClearLanguages as [
   string,
@@ -131,12 +132,17 @@ describe('DMN language selection', () => {
     modeler?.destroy();
     container.replaceChildren();
     document.body.append(container, panel);
-    services.dmnOpenedLanguage = new Opened();
     modeler = new DmnModeler({
       container,
       decisionTable: fileLanguages(),
       literalExpression: fileLanguages(),
     });
+    services.dmnOpenedLanguage = new Opened(modeler);
+    await modeler.importXML(xml);
+  };
+  // As BpmnEditor does when it shows a file.
+  const show = async (file: string, xml: string) => {
+    openDmnFile(modeler, file);
     await modeler.importXML(xml);
   };
   // Render what the DRD properties panel shows for the definitions.
@@ -271,6 +277,26 @@ describe('DMN language selection', () => {
   );
 
   it('keeps the rewrite hint when saving re-imports the same file', async () => {
+    const rewrite = 'Rewrite Python expressions in FEEL before running.';
+    await open(legacy);
+    await show('policy.dmn', legacy);
+    change(model(), 'FEEL');
+    model();
+    expect(panel).toHaveTextContent(rewrite);
+    // A decision added before saving does not make it another file.
+    const added = (await save()).replace(
+      '</definitions>',
+      '<decision id="added" name="Added"/></definitions>',
+    );
+    await show('policy.dmn', added);
+    model();
+    expect(panel).toHaveTextContent(rewrite);
+    await show('other.dmn', declare(legacy, 'FEEL'));
+    model();
+    expect(panel).not.toHaveTextContent(rewrite);
+  });
+
+  it('treats a file with other decisions as another file when no name is given', async () => {
     const rewrite = 'Rewrite Python expressions in FEEL before running.';
     await open(legacy);
     change(model(), 'FEEL');

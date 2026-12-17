@@ -149,22 +149,43 @@ export function fileLanguages() {
   };
 }
 
-// The model language when the file was opened. Saving re-imports the same
-// file, so keep it until a file with other decisions is opened.
-class OpenedLanguage {
-  private decisions?: string;
+// The model language when each modeler's current file was opened.
+const opened = new WeakMap<
+  object,
+  { file?: string; decisions?: string; language?: string }
+>();
 
-  private language = 'Python';
+// Call before importing a file. Saving re-imports the same file, and keeps
+// the language it was opened with even after decisions are added or renamed.
+export function openDmnFile(editor: object, file?: string) {
+  if (opened.get(editor)?.file !== file || file === undefined) {
+    opened.set(editor, { file });
+  }
+}
+
+class OpenedLanguage {
+  static $inject = ['_parent'];
+
+  constructor(private editor: object) {}
 
   get(definitions: Definitions) {
-    const decisions = (definitions.drgElement ?? [])
-      .map(({ id }) => id)
-      .join(' ');
-    if (decisions !== this.decisions) {
-      this.decisions = decisions;
-      this.language = modelLanguage(definitions);
+    let state = opened.get(this.editor);
+    if (!state) {
+      state = {};
+      opened.set(this.editor, state);
     }
-    return this.language;
+    // Without a file name, a file with other decisions counts as another file.
+    if (state.file === undefined) {
+      const decisions = (definitions.drgElement ?? [])
+        .map(({ id }) => id)
+        .join(' ');
+      if (decisions !== state.decisions) {
+        state.decisions = decisions;
+        state.language = undefined;
+      }
+    }
+    state.language ??= modelLanguage(definitions);
+    return state.language;
   }
 }
 

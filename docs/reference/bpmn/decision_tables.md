@@ -43,17 +43,18 @@ Other hit policies, and Collect aggregations, need FEEL (see below). A Python ta
 
 ## Choose the Model Language
 
-Arena saves new models with **FEEL**. Open an existing file and check **Model language**.
-A file without a declaration shows **Python (legacy)**. To select a language for
-the whole file, choose **FEEL**, **B-FEEL** or **Python** and save the model.
+Arena saves new models with **FEEL**. The language applies to the whole file.
+To check or change it, open the file's diagram (DRD) view, click an empty part of the canvas,
+and open **General** in the properties panel. A file without a declaration shows **Python (legacy)**
+under **Expression language**. Choose **FEEL**, **B-FEEL** or **Python** and save the model.
+A file without diagram layout opens in the decision table; use **View DRD** to reach the panel.
+B-FEEL differs from FEEL with missing values: if `flag` is `null`, `not(flag)` returns `false` in B-FEEL and `null` in FEEL.
 
-For FEEL and B-FEEL, double-click an input heading or right-click a rule cell.
-Use **Expression language** to override that expression or choose **Model default**
-to inherit the language shown in parentheses. For example, if `flag` is `null`,
-`not(flag)` returns `false` in B-FEEL and `null` in FEEL.
+Columns and cells cannot have their own language. If an older file declares a language on an
+expression, the panel lists those expressions. Select **Use the model language everywhere** to
+remove the declarations. A Python model cannot run them, so remove them before running it as Python.
 
-Python applies to the whole model. Remove any local overrides before running it
-as Python. When changing languages, rewrite the expressions yourself. For example,
+When changing languages, rewrite the expressions yourself. For example,
 change `1 if flag else 0` to `if flag then 1 else 0` when switching from Python
 to FEEL or B-FEEL. An invalid expression stops the run. Check the result field
 on the calling task because the two engines write results differently.
@@ -220,7 +221,7 @@ Finally, Keep your **expression formatting clean** (indentation, spacing) even w
 ## Using Numeric Ranges in DMN Tables for BPMN Workflows
 In BPMN workflows that utilize DMN tables to make decisions based on numerical data, it is crucial to use the correct syntax for specifying numeric ranges. 
 
-The following examples use Python. Choose **Python** under **Model language** before entering these conditions.
+The following examples use Python. Set the file's **Expression language** to **Python** before entering these conditions.
 
 For a Python condition that accepts any number up to 5, use a comparison.
   - Incorrect Format: [0..5]
@@ -244,7 +245,7 @@ You want to calculate the **total cost** of a sandwich based on:
 Each component adds a specific amount to the total cost. The table should allow multiple matches and collect all the applicable values, which a script then adds up.
 
 ### Step 1: Create a New DMN File
-Navigate to your process model in SpiffWorkflow. Click on **Add File** > **New DMN File**. Open the file and choose **Python** under **Model language**. This example uses Python expressions and writes the output to the column name.
+Navigate to your process model in SpiffWorkflow. Click on **Add File** > **New DMN File**. Open the file and set its **Expression language** to **Python**. This example uses Python expressions and writes the output to the column name.
 
 ### Step 2: Define the DMN Table
 Set the table name as `Sandwich Cost`. Choose `Collect` to gather every matching row's `cost_components` into a list.

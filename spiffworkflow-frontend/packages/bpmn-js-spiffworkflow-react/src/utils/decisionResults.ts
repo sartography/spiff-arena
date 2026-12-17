@@ -1,7 +1,7 @@
 import spiff from 'bpmn-js-spiffworkflow/app/spiffworkflow/moddle/spiffworkflow.json';
 
-// The published descriptor only has the service task operator attribute.
-// Business Rule Tasks use a separate element with a text body.
+// bpmn-js-spiffworkflow defines ResultVariable from #163 on. Add it for older
+// versions, which only have the service task operator attribute.
 export const spiffModdleExtension = spiff.types.some(
   (type) => type.name === 'ResultVariable',
 )
