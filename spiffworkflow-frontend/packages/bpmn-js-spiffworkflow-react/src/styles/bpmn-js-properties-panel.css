@@ -240,3 +240,10 @@
     --popup-title-color: #f5f5f5;
     --feel-popup-gutters-background-color: #2b2b2b;
 }
+
+/* The language is set for the whole file, in the DRD properties panel. */
+.dmn-editor .literal-expression-properties tr:has(.expression-language-select) { display: none; }
+.dmn-clear-languages {
+  margin-top: 6px;
+  font: inherit;
+}

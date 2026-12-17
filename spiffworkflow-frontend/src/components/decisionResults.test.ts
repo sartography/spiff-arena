@@ -97,8 +97,6 @@ describe('Business Rule Task results', () => {
   );
 
   it.each([
-    [blank, ''],
-    [blank, score],
     [score + other, score],
     [score + other, other + score],
     [score + other, score + score],
@@ -132,13 +130,28 @@ describe('Business Rule Task results', () => {
     ).toThrow(DecisionResultError);
   });
 
-  it('blocks loss, replacement or duplication of a field on a retained task', () => {
-    const xml = source('scoring', score);
-    for (const change of ['', other, score + score]) {
+  it('allows the changes the Result Variable field makes', () => {
+    for (const [before, after] of [
+      [score, ''],
+      [score, other],
+      [blank, score],
+      [blank, ''],
+      ['<s:resultVariable><![CDATA[score]]></s:resultVariable>', other],
+    ]) {
       expect(() =>
-        checkDecisionResults(xml, source('scoring', change)),
-      ).toThrow(/Choose.*resultVariable/);
+        checkDecisionResults(
+          source('scoring', before),
+          source('scoring', after),
+        ),
+      ).not.toThrow();
     }
+  });
+
+  it('blocks duplication of a field on a retained task', () => {
+    const xml = source('scoring', score);
+    expect(() =>
+      checkDecisionResults(xml, source('scoring', score + score)),
+    ).toThrow(/Choose.*resultVariable/);
     expect(() => checkDecisionResults(xml, '<definitions/>')).not.toThrow();
   });
 });

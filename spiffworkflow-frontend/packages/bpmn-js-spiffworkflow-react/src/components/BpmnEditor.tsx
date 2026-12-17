@@ -11,6 +11,11 @@ import CliModule from 'bpmn-js-cli';
 // @ts-expect-error TS(7016) FIXME: Could not find a declaration file
 import DmnModeler from 'dmn-js/lib/Modeler';
 import {
+  DmnLanguagePropertiesModule,
+  fileLanguages,
+  openDmnFile,
+} from './dmnLanguages';
+import {
   DmnPropertiesPanelModule,
   DmnPropertiesProviderModule,
   // @ts-expect-error TS(7016) FIXME: Could not find a declaration file
@@ -619,6 +624,8 @@ const BpmnEditor = forwardRef<BpmnEditorRef, BpmnEditorInternalProps>(
         });
       } else if (diagramType === 'dmn') {
         diagramModeler = new DmnModeler({
+          decisionTable: fileLanguages(),
+          literalExpression: fileLanguages(),
           container: `#${canvasId}`,
           drd: {
             propertiesPanel: {
@@ -627,10 +634,12 @@ const BpmnEditor = forwardRef<BpmnEditorRef, BpmnEditorInternalProps>(
             additionalModules: [
               DmnPropertiesPanelModule,
               DmnPropertiesProviderModule,
+              DmnLanguagePropertiesModule,
               ZoomScrollModule,
             ],
           },
         });
+        document.getElementById(canvasId)?.classList.add('dmn-editor');
       } else if (diagramType === 'readonly') {
         diagramModeler = new BpmnViewer({
           container: `#${canvasId}`,
@@ -871,12 +880,16 @@ const BpmnEditor = forwardRef<BpmnEditorRef, BpmnEditorInternalProps>(
       let cancelled = false;
       const modeler = diagramModelerState;
       const xmlToImport = diagramXMLString;
+      const fileToImport = fileName;
 
       importQueueRef.current = importQueueRef.current
         .catch(() => undefined)
         .then(async () => {
           if (cancelled) {
             return;
+          }
+          if (diagramType === 'dmn') {
+            openDmnFile(modeler, fileToImport);
           }
           await modeler.importXML(xmlToImport);
           restoreCorrelationKeysFromXml(xmlToImport, modeler);
@@ -906,6 +919,7 @@ const BpmnEditor = forwardRef<BpmnEditorRef, BpmnEditorInternalProps>(
         cancelled = true;
         clearTimeout(timeoutId);
       };
+      // A new file always arrives with new XML, so fileName needs no dependency.
     }, [diagramXMLString, diagramModelerState, diagramType]);
 
     // Respond to upstream diagram XML changes (e.g., navigation between files)

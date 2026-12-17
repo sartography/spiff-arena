@@ -70,7 +70,9 @@ describe('BpmnEditor serialization', () => {
 
     saved.xml = xml;
     await waitFor(async () => expect(await ref.current?.getXML()).toBe(xml));
-    saved.xml = source('');
+    saved.xml = source(
+      '<s:resultVariable>score</s:resultVariable><s:resultVariable>score</s:resultVariable>',
+    );
     await expect(ref.current?.getXML()).rejects.toThrow(
       /Choose.*resultVariable/,
     );

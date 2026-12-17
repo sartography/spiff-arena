@@ -41,10 +41,29 @@ This policy allows for gathering multiple results.
 A table evaluated as Python supports only these three, and Collect without an aggregation such as Sum or Count.
 Other hit policies, and Collect aggregations, need FEEL (see below). A Python table that uses one is a validation error.
 
-## Use FEEL Instead of Python
+## Choose the Model Language
 
-By default, SpiffWorkflow evaluates DMN cells as Python (see the next section).
-To use standard FEEL instead, set `expressionLanguage` on the file's `definitions` element:
+Arena saves new models with **FEEL**. The language applies to the whole file.
+To check or change it, open the file's diagram (DRD) view, click an empty part of the canvas,
+and open **General** in the properties panel. A file without a declaration shows **Python (legacy)**
+under **Expression language**. Choose **FEEL**, **B-FEEL** or **Python** and save the model.
+A file without diagram layout opens in the decision table; use **View DRD** to reach the panel.
+B-FEEL differs from FEEL with missing values: if `flag` is `null`, `not(flag)` returns `false` in B-FEEL and `null` in FEEL.
+
+Columns and cells cannot have their own language. If an older file declares a language on an
+expression, the panel lists those expressions. Select **Use the model language everywhere** to
+remove the declarations. A Python model cannot run them, so remove them before running it as Python.
+In a FEEL or B-FEEL model, removing a declaration can change results: an expression declared as B-FEEL
+then runs as FEEL, so with a `null` input `not(flag)` gives `null` instead of `false` and a different
+rule can match. Review each listed expression before you remove the declarations.
+
+When changing languages, rewrite the expressions yourself. For example,
+change `1 if flag else 0` to `if flag then 1 else 0` when switching from Python
+to FEEL or B-FEEL. An invalid expression stops the run. Check the result field
+on the calling task because the two engines write results differently.
+
+In XML, the file's `definitions` element declares the model language.
+For example, this declaration selects FEEL.
 
 ```xml
 <definitions xmlns="https://www.omg.org/spec/DMN/20191111/MODEL/" id="policy" name="Policy" namespace="urn:policy"
@@ -69,17 +88,21 @@ A FEEL decision writes its whole result to one task data key. Arena uses the dec
 
 Use one nonempty `resultVariable` element. A key starts with a letter, has only letters, digits and underscores, is at most 64 characters, and is not `true`, `false` or `null`. A Python decision still writes each output column to the key named after it.
 
-The BPMN editor preserves existing result fields when you edit other parts of the diagram, even if a field is blank or repeated. Correct blank or repeated fields before starting a new FEEL or B-FEEL run.
+Set the result field with **Result Variable** under **Business Rule Properties** in the BPMN editor. Leave it empty to use the decision ID.
+A blank `resultVariable` element is not the same as no element: a FEEL or B-FEEL run rejects it. If the task already has one,
+**Result Variable** shows an empty box. Type a name and clear it again to remove the element, or delete it in **View XML**.
+
+The BPMN editor preserves existing result fields when you edit other parts of the diagram, even if a field is blank or repeated. **Result Variable** can change or clear a single field. Correct repeated fields, or fields with attributes or nested content, in **View XML** before starting a new FEEL or B-FEEL run.
 
 1. If you edited the diagram, select **Save** and wait for **File Saved**. Switching to **View XML** opens the stored file and discards unsaved canvas edits.
-2. If **Save** or **Download** would remove or change a result field on a task you keep, the editor blocks the action and identifies the task. Select **Download recovery copy** in the error message before leaving or reloading the diagram. This option requires download permission. Keep the diagram open until you have saved your edits or downloaded the copy.
+2. If **Save** or **Download** would remove or change a result field that **Result Variable** cannot edit, the editor blocks the action and identifies the task. Select **Download recovery copy** in the error message before leaving or reloading the diagram. This option requires download permission. Keep the diagram open until you have saved your edits or downloaded the copy.
 3. Open **View XML** and correct the result field. If you downloaded a recovery copy, compare it with the stored file and reapply your edits before saving.
 
 The `.recovery.xml` file contains your current canvas edits, including changes made since the error. It does not update the stored model. Check the copy carefully because result fields may be missing or changed.
 
-Ed requires a separate reviewer approval for the exact caller, decision, DMN revision and output path. In this example, the path is `["score"]`. Without a language declaration, Ed can run an approved revision as FEEL while Arena uses Python.
+Ed requires a separate reviewer approval for the exact caller, decision, DMN revision and output path. In this example, the path is `["score"]`. Ed and Arena both treat an undeclared file as Python. To start a new FEEL run in Ed, declare the language and obtain approval for that exact revision.
 
-FEEL files cannot import other DMN models yet.
+Arena does not yet support imports in FEEL models.
 An instance that has already started keeps its original decision, engine and result key even if the files change.
 
 To move one task to FEEL while others keep the Python version, copy the file, declare FEEL in the copy, give the copy's decision a new id such as `score_feel`, and point the task at that id.
@@ -87,7 +110,7 @@ A Python Unique table uses the first rule that matches, but a FEEL one fails the
 
 ## Python Expressions in SpiffWorkflow DMN Tables
 
-SpiffWorkflow supports DMN tables for modeling rule-based decisions. Unlike most DMN engines, which rely on FEEL (Friendly Enough Expression Language), **SpiffWorkflow uses Python syntax** for the expressions inside DMN tables, unless the file declares FEEL as described above.
+These examples apply to DMN models that use Python. New Arena models use FEEL.
 
 This section provides a comprehensive guide on how to write and structure valid Python expressions for decision logic.
 
@@ -203,9 +226,9 @@ Finally, Keep your **expression formatting clean** (indentation, spacing) even w
 ## Using Numeric Ranges in DMN Tables for BPMN Workflows
 In BPMN workflows that utilize DMN tables to make decisions based on numerical data, it is crucial to use the correct syntax for specifying numeric ranges. 
 
-The recommended syntax for defining numeric ranges in a DMN table is shown in the example. It is straightforward and ensures that the DMN engine evaluates the conditions correctly without errors.
+The following examples use Python. Set the file's **Expression language** to **Python** before entering these conditions.
 
-If specifying a numeric range for a decision, use the proper DMN format:
+For a Python condition that accepts any number up to 5, use a comparison.
   - Incorrect Format: [0..5]
   - Correct Format: <=5
 
@@ -227,11 +250,11 @@ You want to calculate the **total cost** of a sandwich based on:
 Each component adds a specific amount to the total cost. The table should allow multiple matches and collect all the applicable values, which a script then adds up.
 
 ### Step 1: Create a New DMN File
-Navigate to your process model in SpiffWorkflow. Click on **Add File** > **New DMN File**. Open the file to begin editing the decision table.
+Navigate to your process model in SpiffWorkflow. Click on **Add File** > **New DMN File**. Open the file and set its **Expression language** to **Python**. This example uses Python expressions and writes the output to the column name.
 
 ### Step 2: Define the DMN Table
 Set the table name as `Sandwich Cost`. Choose `Collect` to gather every matching row's `cost_components` into a list.
-A Python table cannot use `Collect (Sum)`; a FEEL table can (see [Use FEEL Instead of Python](#use-feel-instead-of-python)).
+A Python table cannot use `Collect (Sum)`; a FEEL table can (see [Choose the Model Language](#choose-the-model-language)).
 
 ### Step 3: Add Decision Logic
 
@@ -254,9 +277,9 @@ or
 ```
 ![](/images/DMN_example.png)
 
-These seem intuitive but **result in syntax errors**, as seen in the screenshot. Even when selected using the UI’s dropdown, the editor does **not recognize these as valid expressions**, and the process will fail to match the expected inputs during runtime.
+The comma-separated list is valid in FEEL. In this Python table, use a membership test for several alternatives.
 
-To correctly express that a value can match one of several options, use the Python `in` expression with a list:
+For example, this test matches chicken or turkey.
 
 ```python
  in ["chicken", "turkey"]
