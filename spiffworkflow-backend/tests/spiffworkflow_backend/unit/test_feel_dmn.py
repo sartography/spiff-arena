@@ -47,7 +47,7 @@ def rule_task(task_id: str, decision_ref: str = "score", result_variable: str | 
     )
 
 
-def process_bpmn(*tasks: tuple[str, str]) -> bytes:
+def process_bpmn(*tasks: tuple[str, str], process_id: str = "main") -> bytes:
     """A process that runs the given (id, element) tasks in order."""
     ids = ["start", *(task_id for task_id, _ in tasks), "end"]
     flows = "".join(
@@ -56,7 +56,7 @@ def process_bpmn(*tasks: tuple[str, str]) -> bytes:
     return (
         '<definitions xmlns="http://www.omg.org/spec/BPMN/20100524/MODEL"'
         ' xmlns:spiff="http://spiffworkflow.org/bpmn/schema/1.0/core" targetNamespace="test">'
-        '<process id="main" isExecutable="true"><startEvent id="start"/>'
+        f'<process id="{process_id}" isExecutable="true"><startEvent id="start"/>'
         + "".join(element for _, element in tasks)
         + f'<endEvent id="end"/>{flows}</process></definitions>'
     ).encode()
@@ -310,6 +310,51 @@ def test_model_tester_runs_a_feel_file(app: Flask, tmp_path: Path) -> None:
 
 
 class TestSavedFeelDecision(BaseTest):
+    def test_paused_call_keeps_its_saved_dependency_after_an_edit(self, app: Flask, with_db_and_bpmn_file_cleanup: None) -> None:
+        process_model = load_test_spec("test_group/feel_dmn", process_model_source_directory="feel_dmn")
+        caller = process_bpmn(
+            ("seed", '<scriptTask id="seed"><script>score = [6]</script></scriptTask>'),
+            ("wait", '<manualTask id="wait"/>'),
+            ("calculate", '<callActivity id="calculate" calledElement="calculate_score"/>'),
+        )
+        child = process_bpmn(("rule", rule_task("rule", "scoring", "score")), process_id="calculate_score")
+        policy = b"""<definitions xmlns="https://www.omg.org/spec/DMN/20191111/MODEL/"
+            id="policy" name="Policy" namespace="urn:policy" expressionLanguage="FEEL">
+            <decision id="bonus" name="Bonus">
+                <literalExpression><text>9</text></literalExpression>
+            </decision>
+            <decision id="scoring" name="Scoring">
+                <informationRequirement><requiredDecision href="#bonus"/></informationRequirement>
+                <literalExpression><text>[2, Bonus]</text></literalExpression>
+            </decision>
+        </definitions>"""
+        SpecFileService.update_file(process_model, "policy.dmn", policy)
+        SpecFileService.update_file(process_model, "calculate.bpmn", child)
+        SpecFileService.update_file(process_model, "policy.bpmn", caller)
+
+        paused = self.create_process_instance_from_process_model(process_model)
+        ProcessInstanceRuntime(paused).do_engine_steps(save=True)
+        SpecFileService.update_file(process_model, "policy.dmn", policy.replace(b">9<", b">11<"))
+        fresh = self.create_process_instance_from_process_model(process_model)
+        ProcessInstanceRuntime(fresh).do_engine_steps(save=True)
+
+        # The caller itself is unchanged. Only the called decision's dependency changed.
+        original = ProcessInstanceRuntime(paused)
+        updated = ProcessInstanceRuntime(fresh)
+        assert paused.bpmn_process_definition.single_process_hash == fresh.bpmn_process_definition.single_process_hash
+        assert paused.bpmn_process_definition.full_process_model_hash != fresh.bpmn_process_definition.full_process_model_hash
+        old_child = original.bpmn_definition_to_task_definitions_mappings["calculate_score"]["bpmn_process_definition"]
+        new_child = updated.bpmn_definition_to_task_definitions_mappings["calculate_score"]["bpmn_process_definition"]
+        assert old_child.single_process_hash != new_child.single_process_hash
+
+        for runtime, expected in ((original, [2, 9]), (updated, [2, 11])):
+            rule = runtime.serialize()["subprocess_specs"]["calculate_score"]["task_specs"]["rule"]
+            assert rule["dmn_execution_profile"] == "feel"
+            assert rule["dmn_output_path"] == ["score"]
+            self.complete_next_manual_task(runtime)
+            assert runtime.process_instance_model.status == ProcessInstanceStatus.complete.value
+            assert runtime.get_data() == {"score": expected}
+
     @pytest.mark.parametrize("key", ["score", "reviewed_score"])
     def test_paused_instance_keeps_its_decision_after_the_file_changes(
         self, app: Flask, with_db_and_bpmn_file_cleanup: None, key: str

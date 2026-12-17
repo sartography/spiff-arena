@@ -103,7 +103,15 @@ The `.recovery.xml` file contains your current canvas edits, including changes m
 Ed requires a separate reviewer approval for the exact caller, decision, DMN revision and output path. In this example, the path is `["score"]`. Ed and Arena both treat an undeclared file as Python. To start a new FEEL run in Ed, declare the language and obtain approval for that exact revision.
 
 Arena does not yet support imports in FEEL models.
-An instance that has already started keeps its original decision, engine and result key even if the files change.
+
+An instance keeps its saved DMN definition, execution profile and result key.
+If you edit a decision in a called process while an instance waits for input, that instance still uses the original decision.
+A new instance uses the edited decision.
+
+Before rolling back Arena, check that the earlier backend image can resume a saved instance for each active decision format, profile and expression.
+A reader that accepts the FEEL profile may still reject a date literal such as `@"2026-12-13"` or exponentiation with `**`.
+Finish affected instances on a compatible reader before retiring it.
+Check the image and installed SpiffWorkflow version on the API, scheduler and worker.
 
 To move one task to FEEL while others keep the Python version, copy the file, declare FEEL in the copy, give the copy's decision a new id such as `score_feel`, and point the task at that id.
 A Python Unique table uses the first rule that matches, but a FEEL one fails the task when two rules match, so check the copy for overlapping rules.
