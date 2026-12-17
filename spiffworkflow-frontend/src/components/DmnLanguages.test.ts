@@ -141,7 +141,7 @@ describe('DMN language selection', () => {
     await modeler.importXML(xml);
   };
   // As BpmnEditor does when it shows a file.
-  const show = async (file: string, xml: string) => {
+  const show = async (file: string | undefined, xml: string) => {
     openDmnFile(modeler, file);
     await modeler.importXML(xml);
   };
@@ -299,13 +299,15 @@ describe('DMN language selection', () => {
   it('treats a file with other decisions as another file when no name is given', async () => {
     const rewrite = 'Rewrite Python expressions in FEEL before running.';
     await open(legacy);
+    await show(undefined, legacy);
     change(model(), 'FEEL');
     model();
     expect(panel).toHaveTextContent(rewrite);
-    await modeler.importXML(await save());
+    await show(undefined, await save());
     model();
     expect(panel).toHaveTextContent(rewrite);
-    await modeler.importXML(
+    await show(
+      undefined,
       declare(legacy, 'FEEL').replace('id="score"', 'id="other"'),
     );
     model();

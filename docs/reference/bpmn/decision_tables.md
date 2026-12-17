@@ -53,6 +53,9 @@ B-FEEL differs from FEEL with missing values: if `flag` is `null`, `not(flag)` r
 Columns and cells cannot have their own language. If an older file declares a language on an
 expression, the panel lists those expressions. Select **Use the model language everywhere** to
 remove the declarations. A Python model cannot run them, so remove them before running it as Python.
+In a FEEL or B-FEEL model, removing a declaration can change results: an expression declared as B-FEEL
+then runs as FEEL, so with a `null` input `not(flag)` gives `null` instead of `false` and a different
+rule can match. Review each listed expression before you remove the declarations.
 
 When changing languages, rewrite the expressions yourself. For example,
 change `1 if flag else 0` to `if flag then 1 else 0` when switching from Python
@@ -86,6 +89,8 @@ A FEEL decision writes its whole result to one task data key. Arena uses the dec
 Use one nonempty `resultVariable` element. A key starts with a letter, has only letters, digits and underscores, is at most 64 characters, and is not `true`, `false` or `null`. A Python decision still writes each output column to the key named after it.
 
 Set the result field with **Result Variable** under **Business Rule Properties** in the BPMN editor. Leave it empty to use the decision ID.
+A blank `resultVariable` element is not the same as no element: a FEEL or B-FEEL run rejects it. If the task already has one,
+**Result Variable** shows an empty box. Type a name and clear it again to remove the element, or delete it in **View XML**.
 
 The BPMN editor preserves existing result fields when you edit other parts of the diagram, even if a field is blank or repeated. **Result Variable** can change or clear a single field. Correct repeated fields, or fields with attributes or nested content, in **View XML** before starting a new FEEL or B-FEEL run.
 

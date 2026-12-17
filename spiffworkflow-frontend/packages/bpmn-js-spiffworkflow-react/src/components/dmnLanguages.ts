@@ -158,7 +158,7 @@ const opened = new WeakMap<
 // Call before importing a file. Saving re-imports the same file, and keeps
 // the language it was opened with even after decisions are added or renamed.
 export function openDmnFile(editor: object, file?: string) {
-  if (opened.get(editor)?.file !== file || file === undefined) {
+  if (opened.get(editor)?.file !== file) {
     opened.set(editor, { file });
   }
 }
