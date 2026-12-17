@@ -10,7 +10,7 @@ import CliModule from 'bpmn-js-cli';
 
 // @ts-expect-error TS(7016) FIXME: Could not find a declaration file
 import DmnModeler from 'dmn-js/lib/Modeler';
-import { languageBar, tableLanguages } from './dmnLanguages';
+import { DmnLanguagePropertiesModule, tableLanguages } from './dmnLanguages';
 import {
   DmnPropertiesPanelModule,
   DmnPropertiesProviderModule,
@@ -629,15 +629,12 @@ const BpmnEditor = forwardRef<BpmnEditorRef, BpmnEditorInternalProps>(
             additionalModules: [
               DmnPropertiesPanelModule,
               DmnPropertiesProviderModule,
+              DmnLanguagePropertiesModule,
               ZoomScrollModule,
             ],
           },
         });
-        const canvas = document.getElementById(canvasId);
-        if (canvas) {
-          canvas.classList.add('dmn-editor');
-          canvas.prepend(languageBar(diagramModeler));
-        }
+        document.getElementById(canvasId)?.classList.add('dmn-editor');
       } else if (diagramType === 'readonly') {
         diagramModeler = new BpmnViewer({
           container: `#${canvasId}`,

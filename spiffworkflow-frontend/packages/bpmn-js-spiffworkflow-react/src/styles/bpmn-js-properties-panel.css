@@ -241,31 +241,7 @@
     --feel-popup-gutters-background-color: #2b2b2b;
 }
 
-.bpmn-properties-content.with-diagram .canvas.dmn-editor {
-  display: flex;
-  flex-direction: column;
-  min-height: 0;
-}
-.dmn-language-bar:not([hidden]) {
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: 6px 16px;
-  padding: 6px 10px;
-  border-bottom: 1px solid #d8d8d8;
-  font: 13px system-ui, sans-serif;
-}
-.dmn-language-bar label:not([hidden]) {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-}
-.dmn-language-bar select {
-  padding: 3px 6px;
-  font: inherit;
-}
-.dmn-language-bar span { font-size: 12px; }
-/* The language bar replaces the modeler's free-text literal language. */
+/* The properties panel replaces the modeler's free-text literal language. */
 .dmn-editor .literal-expression-properties tr:has(.expression-language-select) { display: none; }
 .dmn-editor .context-menu select[aria-label="Expression language"] {
   display: block;
@@ -273,4 +249,3 @@
   min-width: 160px;
   font: inherit;
 }
-.dmn-editor > .dmn-js-parent { flex: 1; min-height: 0; }
