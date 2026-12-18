@@ -30,7 +30,9 @@ SAME_FILE_REFERENCE = policy_dmn(
         policy_dmn().replace("<definitions ", "<!DOCTYPE definitions><definitions "),
         policy_dmn().replace("<definitions ", '<?xml-stylesheet href="external.xsl"?><definitions '),
         policy_dmn(extra='<include xmlns="http://www.w3.org/2001/XInclude" href="another.xml"/>'),
-        policy_dmn(extra='<import namespace="urn:other" importType="https://www.omg.org/spec/DMN/20191111/MODEL/" name="other"/>'),
+        policy_dmn(
+            extra='<import namespace="urn:other" importType="https://www.omg.org/spec/DMN/20191111/MODEL/" name="other"/>'
+        ),
         policy_dmn().replace("20191111/MODEL/", "20200101/MODEL/"),
         policy_dmn().replace("</definitions>", ""),
     ],
