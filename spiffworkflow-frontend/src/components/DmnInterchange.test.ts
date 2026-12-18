@@ -233,6 +233,41 @@ describe('edits keep content the editor does not show', () => {
     });
   });
 
+  // Everything else in the file, including IDs, rule order, output value
+  // order (ranks) and layout, stays exactly as it was.
+  it.each([
+    ['mixed-context', 'Approval', 'ob', '"review"', '"allow"'],
+    ['quality', 'quality', 'scoreValue', '62', '70'],
+    ['rebate', 'rebate', 'rebateValue', '10', '15'],
+    ['routing', 'Route', 'RouteA', '"review"', '"allow"'],
+    ['shipping', 'shipping', 'groundFee', '4', '7'],
+  ])(
+    'changes only the edited cell in %s',
+    async (name, decision, id, from, to) => {
+      const xml = fixtures[name]();
+      const table = await openTable(xml, decision);
+      try {
+        const cell = table.sheet
+          .getRoot()
+          .rows.flatMap((r: any) => r.businessObject.outputEntry)
+          .find((e: { id: string }) => e.id === id);
+        expect(cell.text).toBe(from);
+        table.modeling.updateProperties(cell, { text: to });
+        const parse = (text: string) =>
+          new DOMParser().parseFromString(text, 'application/xml')
+            .documentElement;
+        const expected = xml.replace(
+          `id="${id}"><text>${from}`,
+          `id="${id}"><text>${to}`,
+        );
+        expect(expected).not.toBe(xml);
+        expect(tree(parse(await table.save()))).toEqual(tree(parse(expected)));
+      } finally {
+        table.modeler.destroy();
+      }
+    },
+  );
+
   it('edits a literal expression', async () => {
     const xml = fixtures['constrained-type']();
     const { modeler, save } = await open(xml);
