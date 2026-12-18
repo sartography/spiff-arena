@@ -1,0 +1,40 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<bpmn:definitions xmlns:bpmn="http://www.omg.org/spec/BPMN/20100524/MODEL" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" id="Definitions_DeepLoop" targetNamespace="http://bpmn.io/schema/bpmn">
+  <bpmn:process id="deep_loop" isExecutable="true">
+    <bpmn:startEvent id="StartEvent_1">
+      <bpmn:outgoing>Flow_Start</bpmn:outgoing>
+    </bpmn:startEvent>
+    <bpmn:scriptTask id="Init">
+      <bpmn:incoming>Flow_Start</bpmn:incoming>
+      <bpmn:outgoing>Flow_Init</bpmn:outgoing>
+      <bpmn:script>count = 0
+passes = 600</bpmn:script>
+    </bpmn:scriptTask>
+    <bpmn:scriptTask id="Count">
+      <bpmn:incoming>Flow_Init</bpmn:incoming>
+      <bpmn:incoming>Flow_Again</bpmn:incoming>
+      <bpmn:outgoing>Flow_Count</bpmn:outgoing>
+      <bpmn:script>count = count + 1</bpmn:script>
+    </bpmn:scriptTask>
+    <bpmn:exclusiveGateway id="Gateway_Again" default="Flow_Wait">
+      <bpmn:incoming>Flow_Count</bpmn:incoming>
+      <bpmn:outgoing>Flow_Again</bpmn:outgoing>
+      <bpmn:outgoing>Flow_Wait</bpmn:outgoing>
+    </bpmn:exclusiveGateway>
+    <bpmn:manualTask id="Wait">
+      <bpmn:incoming>Flow_Wait</bpmn:incoming>
+      <bpmn:outgoing>Flow_Done</bpmn:outgoing>
+    </bpmn:manualTask>
+    <bpmn:endEvent id="EndEvent_1">
+      <bpmn:incoming>Flow_Done</bpmn:incoming>
+    </bpmn:endEvent>
+    <bpmn:sequenceFlow id="Flow_Start" sourceRef="StartEvent_1" targetRef="Init" />
+    <bpmn:sequenceFlow id="Flow_Init" sourceRef="Init" targetRef="Count" />
+    <bpmn:sequenceFlow id="Flow_Count" sourceRef="Count" targetRef="Gateway_Again" />
+    <bpmn:sequenceFlow id="Flow_Again" sourceRef="Gateway_Again" targetRef="Count">
+      <bpmn:conditionExpression xsi:type="bpmn:tFormalExpression">count &lt; passes</bpmn:conditionExpression>
+    </bpmn:sequenceFlow>
+    <bpmn:sequenceFlow id="Flow_Wait" sourceRef="Gateway_Again" targetRef="Wait" />
+    <bpmn:sequenceFlow id="Flow_Done" sourceRef="Wait" targetRef="EndEvent_1" />
+  </bpmn:process>
+</bpmn:definitions>

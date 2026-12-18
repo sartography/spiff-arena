@@ -1,10 +1,10 @@
 version = 1
-revision = 5
+revision = 3
 requires-python = ">=3.11"
 resolution-markers = [
     "python_full_version >= '3.15' and sys_platform == 'emscripten'",
-    "python_full_version >= '3.12' and python_full_version < '3.15' and sys_platform == 'emscripten'",
     "python_full_version >= '3.15' and sys_platform != 'emscripten'",
+    "python_full_version >= '3.12' and python_full_version < '3.15' and sys_platform == 'emscripten'",
     "(python_full_version < '3.15' and sys_platform != 'emscripten') or (python_full_version < '3.12' and sys_platform == 'emscripten')",
 ]
 
@@ -2458,7 +2458,7 @@ wheels = [
 [[package]]
 name = "spiffworkflow"
 version = "3.2.0"
-source = { git = "https://github.com/sartography/SpiffWorkflow?branch=main#f2ea6590c17f423dea12067935e215c323855ced" }
+source = { git = "https://github.com/sartography/SpiffWorkflow?branch=main#bb2a35f01dd6ef22de423c4acc8e6373dd7778be" }
 dependencies = [
     { name = "lxml" },
 ]
