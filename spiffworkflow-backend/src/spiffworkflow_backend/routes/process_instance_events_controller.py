@@ -141,7 +141,10 @@ def error_detail_show(
     process_instance_id: int,
     process_instance_event_id: int,
 ) -> flask.wrappers.Response:
-    process_instance_event = ProcessInstanceEventModel.query.filter_by(id=process_instance_event_id).first()
+    # The API resolver checks the model against the instance. Check the event against that same instance.
+    process_instance_event = ProcessInstanceEventModel.query.filter_by(
+        id=process_instance_event_id, process_instance_id=process_instance_id
+    ).first()
     if process_instance_event is None:
         raise ApiError(
             error_code="process_instance_event_cannot_be_found",

@@ -267,6 +267,7 @@ def should_notify_sentry(exception: Exception) -> bool:
         "process_instance_cannot_be_found",
         "process_instance_has_error_tasks",
         "process_instance_validation_error",
+        "process_model_file_invalid",
         "invalid_login",
         "missing_token",
         # A late or repeated connector callback for a task that already moved on.

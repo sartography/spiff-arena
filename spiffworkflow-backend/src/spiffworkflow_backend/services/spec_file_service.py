@@ -206,6 +206,7 @@ class SpecFileService(FileSystemService):
             return
         binary_data = cls.get_data(candidate, primary_file_name)
         cls.validate_bpmn_xml(primary_file_name, binary_data)
+        cls.validate_dmn_xml(primary_file_name, binary_data)
         references = cls.get_references_for_file_contents(candidate, primary_file_name, binary_data)
         primary_process_ref = next(
             (ref for ref in references if ref.prop_is_true("is_primary") and ref.prop_is_true("is_executable")), None
@@ -223,6 +224,15 @@ class SpecFileService(FileSystemService):
                 raise ProcessModelFileInvalidError(f"Received error trying to parse bpmn xml: {str(exception)}") from exception
 
     @classmethod
+    def validate_dmn_xml(cls, file_name: str, binary_data: bytes) -> None:
+        """Check a DMN file before it is written: the schema for its DMN version, and no DTD or external resource."""
+        if FileSystemService.get_extension(file_name) == FileType.dmn.value:
+            try:
+                MyCustomParser().add_dmn_str(binary_data, filename=file_name)
+            except Exception as exception:
+                raise ProcessModelFileInvalidError(f"Received error trying to parse dmn xml: {str(exception)}") from exception
+
+    @classmethod
     def update_file(
         cls,
         process_model_info: ProcessModelInfo,
@@ -235,6 +245,7 @@ class SpecFileService(FileSystemService):
         # resolve the path first so an invalid file name fails before any cache or database changes
         full_file_path = cls.full_file_path(process_model_info, file_name)
         cls.validate_bpmn_xml(file_name, binary_data)
+        cls.validate_dmn_xml(file_name, binary_data)
 
         references = cls.get_references_for_file_contents(process_model_info, file_name, binary_data)
         primary_process_ref = next(
