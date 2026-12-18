@@ -159,8 +159,6 @@ describe('BpmnEditor DMN versions', () => {
     expect(dmn.options[0].moddleExtensions.dmn.uri).toBe(
       'https://www.omg.org/spec/DMN/20240513/MODEL/',
     );
-    expect(dmn.options[0].decisionTable.debounceInput).toBe(false);
-    expect(dmn.options[0].literalExpression.debounceInput).toBe(false);
     expect(dmn.options[0].decisionTable.additionalModules).toContain(
       KeepVendorContentModule,
     );

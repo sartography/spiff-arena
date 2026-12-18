@@ -251,7 +251,6 @@ export default function ProcessModelEditDiagram() {
     : null;
   const fileType = searchParams.get('file_type');
   const fileVisit = useRef(0);
-  const [loadError, setLoadError] = useState<string | null>(null);
 
   const [callers, setCallers] = useState<ProcessReference[]>([]);
 
@@ -304,13 +303,13 @@ export default function ProcessModelEditDiagram() {
     setProcessModelFile(null);
     setBpmnXmlForDiagramRendering(null);
     setDiagramHasChanges(false);
-    setLoadError(null);
+    removeError();
     // Creating a file navigates to it. Keep that confirmation on the new page.
     setSavedFilePath((saved) => (saved === filePath ? saved : null));
 
-    const failed = (error: { message?: string }) => {
+    const failed = (error: ErrorForDisplay) => {
       if (visit === fileVisit.current) {
-        setLoadError(error?.message ?? '');
+        addError(error);
       }
     };
     HttpService.makeCallToBackend({
@@ -338,7 +337,9 @@ export default function ProcessModelEditDiagram() {
     return () => {
       fileVisit.current += 1;
     };
-  }, [processModelPath, filePath, fileType]);
+    // addError and removeError change with every error. Load once per file.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [processModelPath, filePath]);
 
   useEffect(() => {
     const bpmnProcessIds = processModelFile?.bpmn_process_ids;
@@ -1443,18 +1444,6 @@ export default function ProcessModelEditDiagram() {
       </>
     );
   };
-
-  if (loadError !== null) {
-    return (
-      <Notification
-        title={t('failed_to_load_diagram')}
-        type="error"
-        hideCloseButton
-      >
-        {loadError}
-      </Notification>
-    );
-  }
 
   // if a file name is not given then this is a new model and the ReactDiagramEditor component will handle it
   if ((bpmnXmlForDiagramRendering || !params.file_name) && processModel) {

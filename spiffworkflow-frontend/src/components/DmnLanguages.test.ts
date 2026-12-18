@@ -11,6 +11,7 @@ import {
 import {
   DmnLanguagePropertiesModule,
   fileLanguages,
+  flushDmnInput,
   openDmnFile,
 } from '../../packages/bpmn-js-spiffworkflow-react/src/components/dmnLanguages';
 
@@ -127,7 +128,11 @@ describe('DMN language selection', () => {
   // The properties panel listens for input events.
   const change = (element: HTMLElement, value: string) =>
     fireEvent.input(element, { target: { value } });
-  const save = async (): Promise<string> => (await modeler.saveXML()).xml;
+  // As BpmnEditor does when it saves.
+  const save = async (): Promise<string> => {
+    flushDmnInput(modeler);
+    return (await modeler.saveXML()).xml;
+  };
   const open = async (xml: string) => {
     modeler?.destroy();
     container.replaceChildren();
@@ -258,6 +263,18 @@ describe('DMN language selection', () => {
       expect(xml).not.toContain('expressionLanguage=');
     },
   );
+
+  it('takes back typed text in one undo step', async () => {
+    await open(legacy);
+    const input = within(container).getByLabelText('Decision name');
+    ['Up', 'Updated score'].forEach((value) => {
+      input.textContent = value;
+      fireEvent.input(input);
+    });
+    expect(await save()).toContain('name="Updated score"');
+    modeler.getActiveViewer().get('commandStack').undo();
+    expect(await save()).toContain('name="Score"');
+  });
 
   it('shows no language row for a literal expression', async () => {
     await open(literal);

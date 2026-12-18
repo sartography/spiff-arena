@@ -20,6 +20,7 @@ import {
 import {
   DmnLanguagePropertiesModule,
   fileLanguages,
+  flushDmnInput,
   openDmnFile,
 } from './dmnLanguages';
 import {
@@ -488,6 +489,9 @@ const BpmnEditor = forwardRef<BpmnEditorRef, BpmnEditorInternalProps>(
     async function serializeXML(): Promise<string> {
       if (!diagramModelerState) {
         return '';
+      }
+      if (diagramType === 'dmn') {
+        flushDmnInput(diagramModelerState as any);
       }
       const { xml } = await diagramModelerState.saveXML({ format: true });
       return xml;

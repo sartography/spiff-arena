@@ -121,6 +121,40 @@ export function declaredLanguages(definitions?: Definitions): Declared[] {
   return found;
 }
 
+// dmn-js commits typed input after a pause, so Undo takes back a whole edit
+// and not one key. Keep the pause, but let save commit the input first.
+function flushableDebounceInput() {
+  const pending = new Set<() => void>();
+  function debounceInput(fn: (...args: unknown[]) => void) {
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    let self: unknown;
+    let args: unknown[] = [];
+    const commit = () => {
+      clearTimeout(timer);
+      pending.delete(commit);
+      fn.apply(self, args);
+    };
+    return function debounced(this: unknown, ...latest: unknown[]) {
+      self = this;
+      args = latest;
+      clearTimeout(timer);
+      pending.add(commit);
+      timer = setTimeout(commit, 300);
+    };
+  }
+  debounceInput.flush = () => pending.forEach((commit) => commit());
+  return debounceInput;
+}
+
+// Call before saveXML: it commits the input dmn-js still holds back, even
+// after blur.
+export function flushDmnInput(modeler: {
+  getActiveViewer(): { get(name: string, strict: boolean): unknown } | null;
+}) {
+  const debounceInput = modeler.getActiveViewer()?.get('debounceInput', false);
+  (debounceInput as { flush?: () => void } | null)?.flush?.();
+}
+
 // For the decision table and literal expression editors. They follow the
 // file's language and offer no menu to change it per column or cell.
 export function fileLanguages(...additionalModules: object[]) {
@@ -139,13 +173,12 @@ export function fileLanguages(...additionalModules: object[]) {
   }
 
   return {
-    // Save can run before dmn-js commits a delayed input, even after blur.
-    debounceInput: false,
     additionalModules: [
       {
         expressionLanguages: ['factory', ['_parent', languages]],
         // Replaces dmn-js's per-column and per-cell language menus.
         expressionLanguage: ['value', null],
+        debounceInput: ['factory', flushableDebounceInput],
       },
       ...additionalModules,
     ],
