@@ -236,7 +236,19 @@ export default function ProcessModelEditDiagram() {
       canAccessMessages: ability.can('GET', targetUris.messageModelListPath),
     });
 
-  const { addError, removeError } = useAPIError();
+  const { error: shownError, addError, removeError } = useAPIError();
+  // A rejected save's recovery copy can be the only copy of those edits. The
+  // banner holds one error, so a later load or validation error must not
+  // replace it.
+  const recoveryShown = useRef(false);
+  useEffect(() => {
+    recoveryShown.current = Boolean(shownError?.recoveryFile);
+  }, [shownError]);
+  const addErrorKeepingRecovery = (error: ErrorForDisplay) => {
+    if (!recoveryShown.current) {
+      addError(error);
+    }
+  };
   const [processModelFile, setProcessModelFile] = useState<ProcessFile | null>(
     null,
   );
@@ -309,7 +321,7 @@ export default function ProcessModelEditDiagram() {
 
     const failed = (error: ErrorForDisplay) => {
       if (visit === fileVisit.current) {
-        addError(error);
+        addErrorKeepingRecovery(error);
       }
     };
     HttpService.makeCallToBackend({
@@ -493,7 +505,7 @@ export default function ProcessModelEditDiagram() {
     HttpService.makeCallToBackend({
       path: `/${processModelPath}/validate`,
       failureCallback: (error: ErrorForDisplay) =>
-        addError({
+        addErrorKeepingRecovery({
           ...error,
           message: error.message,
           file_name: error.file_name || savedName,

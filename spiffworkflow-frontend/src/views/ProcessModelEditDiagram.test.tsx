@@ -275,6 +275,28 @@ it('reports a late conflict and offers the submitted copy separately from the se
   expect(screen.getByLabelText(sourceLabel)).toHaveValue(readOnly('second'));
 });
 
+it('keeps a rejected copy when the next file fails to load', async () => {
+  const { visit, save } = openEditor();
+  const a = await visit(first);
+  a.model();
+  await a.file(original);
+  await screen.findByLabelText('Decision name');
+  const pending = await save();
+  const b = await visit(second);
+  b.model();
+  act(() =>
+    pending.failureCallback?.({
+      error_code: 'process_model_file_has_changed',
+      message: 'File already changed',
+    }),
+  );
+  b.fail();
+  expect(screen.getByRole('alert')).toHaveTextContent('first/a.dmn');
+  expect(
+    screen.getByRole('button', { name: 'Download recovery copy' }),
+  ).toBeInTheDocument();
+});
+
 it.each([
   ['process_model_cache_refresh_failed', true],
   ['process_model_file_has_changed', false],
