@@ -40,6 +40,7 @@ type OwnProps = {
   callers?: ProcessReference[];
   diagramXML?: string | null;
   savedDmnXML?: string;
+  rejectedDmnXML?: string;
   disableSaveButton?: boolean;
   fileName?: string;
   hasUnsavedChanges?: boolean;
@@ -77,6 +78,7 @@ export default function ReactDiagramEditor({
   diagramType,
   diagramXML,
   savedDmnXML,
+  rejectedDmnXML,
   disableSaveButton,
   fileName,
   hasUnsavedChanges,
@@ -213,8 +215,14 @@ export default function ReactDiagramEditor({
     }
   }
 
-  const downloadXmlFile = async (mode: 'checked' | 'recovery') => {
-    const xml = sourceXML ?? (await serializeDiagram(mode));
+  const downloadXmlFile = async (mode: 'checked' | 'recovery' | 'draft') => {
+    if (!canDownload) {
+      return;
+    }
+    const xml =
+      mode === 'draft'
+        ? rejectedDmnXML
+        : (sourceXML ?? (await serializeDiagram(mode)));
     if (xml) {
       const element = document.createElement('a');
       const file = new Blob([xml], {
@@ -223,10 +231,12 @@ export default function ReactDiagramEditor({
       const name = fileName || `${modifiedProcessModelId}.${diagramType}`;
       const objectUrl = URL.createObjectURL(file);
       element.href = objectUrl;
-      element.download =
-        mode === 'recovery'
-          ? `${name.replace(/\.bpmn$/i, '')}.recovery.xml`
-          : name;
+      element.download = name;
+      if (mode === 'recovery') {
+        element.download = `${name.replace(/\.bpmn$/i, '')}.recovery.xml`;
+      } else if (mode === 'draft') {
+        element.download = `${name.replace(/\.dmn$/i, '')}.draft.dmn`;
+      }
       document.body.appendChild(element);
       element.click();
 
@@ -456,7 +466,20 @@ export default function ReactDiagramEditor({
       {showReferences()}
       {sourceOnly ? (
         <>
-          <Alert severity="warning">{t('diagram_dmn_source_only')}</Alert>
+          <Alert severity="warning">
+            {t('diagram_dmn_source_only')}
+            {canDownload && rejectedDmnXML && (
+              <Button
+                color="inherit"
+                size="small"
+                variant="outlined"
+                sx={{ ml: 1 }}
+                onClick={() => downloadXmlFile('draft')}
+              >
+                {t('diagram_dmn_download_draft')}
+              </Button>
+            )}
+          </Alert>
           <Box
             component="textarea"
             aria-label={t('diagram_dmn_original')}

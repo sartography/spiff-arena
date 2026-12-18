@@ -6,10 +6,11 @@ import {
   waitFor,
 } from '@testing-library/react';
 import { createRef } from 'react';
-import { MemoryRouter } from 'react-router-dom';
+import { Link, MemoryRouter, Route, Routes } from 'react-router-dom';
 import { readFileSync } from 'node:fs';
 import ReactDiagramEditor from './ReactDiagramEditor';
-import { describe, expect, it, vi } from 'vitest';
+import HttpService from '../services/HttpService';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import BpmnEditor, {
   BpmnEditorRef,
 } from '../../packages/bpmn-js-spiffworkflow-react/src/components/BpmnEditor';
@@ -78,8 +79,10 @@ vi.mock('dmn-js/lib/Modeler', () => ({
     saveXML = dmn.save;
   },
 }));
+const can = vi.hoisted(() => vi.fn((_action: string) => true));
+const ability = { can };
 vi.mock('../hooks/PermissionService', () => ({
-  usePermissionFetcher: () => ({ ability: { can: () => true } }),
+  usePermissionFetcher: () => ({ ability }),
 }));
 
 const source = (result: string) =>
@@ -116,6 +119,12 @@ describe('BpmnEditor serialization', () => {
 });
 
 describe('DMN source protection', () => {
+  afterEach(() => {
+    can.mockImplementation(() => true);
+    vi.restoreAllMocks();
+    vi.unstubAllGlobals();
+  });
+
   const file = readFileSync(
     'test/dmn-interchange/constrained-type.dmn',
     'utf8',
@@ -171,6 +180,29 @@ describe('DMN source protection', () => {
     await expectSourceOnly();
     expect(saveDiagram).not.toHaveBeenCalled();
   });
+  it('allows local recovery when the first DMN export loses content', async () => {
+    const ref = createRef<BpmnEditorRef>();
+    const status = vi.fn();
+    dmn.open.mockResolvedValueOnce({ warnings: [] });
+    dmn.save.mockResolvedValue({ xml: lost });
+    render(
+      <BpmnEditor
+        ref={ref}
+        diagramType="dmn"
+        diagramXML={file}
+        modifiedProcessModelId="model"
+        apiService={{} as any}
+        onDmnStatus={status}
+      />,
+    );
+    await waitFor(() =>
+      expect(status).toHaveBeenLastCalledWith({ original: file }),
+    );
+    expect(await ref.current?.getXML()).toBe('');
+    expect(await ref.current?.getRecoveryXML()).toBe(lost);
+    expect(await ref.current?.getXML()).toBe('');
+  });
+
   it('keeps unchecked recovery separate from a refused DMN save', async () => {
     const ref = createRef<BpmnEditorRef>();
     const status = vi.fn();
@@ -262,6 +294,118 @@ describe('DMN source protection', () => {
       expect(saveDiagram).toHaveBeenCalledTimes(1);
     },
   );
+
+  it.each([true, false])(
+    'gates draft download on read access (%s)',
+    async (allowed) => {
+      const draft = file.replace('50', '61');
+      can.mockImplementation((action) => action !== 'GET' || allowed);
+      dmn.open.mockResolvedValueOnce({ warnings: [] });
+      dmn.save.mockResolvedValueOnce({ xml: lost });
+      const saveDiagram = vi.fn();
+      render(
+        <ReactDiagramEditor
+          modifiedProcessModelId="model"
+          fileName="type.dmn"
+          diagramType="dmn"
+          diagramXML={draft}
+          savedDmnXML={file}
+          rejectedDmnXML={draft}
+          saveDiagram={saveDiagram}
+        />,
+        { wrapper: MemoryRouter },
+      );
+      await expectSourceOnly();
+      const recovery = screen.queryByRole('button', {
+        name: 'Download unsaved draft',
+      });
+      if (!allowed) {
+        expect(recovery).toBeNull();
+        return;
+      }
+      const createObjectURL = vi.fn((_file: Blob) => 'blob:draft');
+      vi.stubGlobal(
+        'URL',
+        class extends URL {
+          static readonly createObjectURL = createObjectURL;
+          static readonly revokeObjectURL = vi.fn();
+        },
+      );
+      const click = vi
+        .spyOn(HTMLAnchorElement.prototype, 'click')
+        .mockImplementation(() => {});
+      fireEvent.click(recovery!);
+      await waitFor(() => expect(click).toHaveBeenCalledOnce());
+      expect(click.mock.contexts[0]).toHaveProperty(
+        'download',
+        'type.draft.dmn',
+      );
+      const reader = new FileReader();
+      reader.readAsText(createObjectURL.mock.calls[0][0]);
+      await waitFor(() => expect(reader.result).toBe(draft));
+      expect(saveDiagram).not.toHaveBeenCalled();
+      await waitFor(() =>
+        expect(URL.revokeObjectURL).toHaveBeenCalledWith('blob:draft'),
+      );
+    },
+  );
+
+  it('does not expose the previous file during navigation or after a late response', async () => {
+    const { default: ProcessModelEditDiagram } =
+      await import('../views/ProcessModelEditDiagram');
+    vi.stubGlobal(
+      'Worker',
+      class {
+        terminate() {}
+      },
+    );
+    const pending: Array<(xml: string) => void> = [];
+    vi.spyOn(HttpService, 'makeCallToBackend').mockImplementation(
+      ({ path, successCallback }) => {
+        const id = path.split('/')[2]?.split('?')[0];
+        if (path.includes('/files/')) {
+          pending.push((xml) =>
+            successCallback({
+              name: 'a.dmn',
+              process_model_id: id,
+              file_contents: xml,
+            }),
+          );
+        } else if (path.startsWith('/process-models/')) {
+          successCallback({ id, display_name: id, files: [] });
+        } else if (path === '/script-assist/enabled') {
+          successCallback({ ok: false });
+        } else {
+          successCallback([]);
+        }
+      },
+    );
+    const path = (id: string) => '/process-models/' + id + '/files/a.dmn';
+    render(
+      <MemoryRouter initialEntries={[path('first')]}>
+        <Link to={path('second')}>Second</Link>
+        <Link to={path('third')}>Third</Link>
+        <Routes>
+          <Route
+            path="/process-models/:process_model_id/files/:file_name"
+            element={<ProcessModelEditDiagram />}
+          />
+        </Routes>
+      </MemoryRouter>,
+    );
+    await waitFor(() => expect(pending).toHaveLength(1));
+    act(() => pending[0]('<first/>'));
+    await expectSourceOnly('<first/>');
+    fireEvent.click(screen.getByText('Second'));
+    await waitFor(() => expect(pending).toHaveLength(2));
+    expect(screen.queryByLabelText('Original DMN source')).toBeNull();
+    fireEvent.click(screen.getByText('Third'));
+    await waitFor(() => expect(pending).toHaveLength(3));
+    act(() => pending[2]('<third/>'));
+    await expectSourceOnly('<third/>');
+    act(() => pending[1]('<second/>'));
+    await expectSourceOnly('<third/>');
+  });
 
   it('shows the original source after a warning or a failed import', async () => {
     const saveDiagram = vi.fn();

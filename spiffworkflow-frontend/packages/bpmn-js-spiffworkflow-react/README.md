@@ -168,12 +168,14 @@ or changed fields. Never send it to the save endpoint.
 
 For DMN, enable Save only when `onDmnStatus` reports `'editable'`. If the
 editor reports `{ original }`, show the source as read-only and disable Save.
-The original is the XML supplied to the editor. If you reload an unsaved draft,
-keep the last confirmed server response for the saved file and its download.
+The original is the XML the editor received through a prop, URL or API.
+If you reload an unsaved draft, keep the last confirmed server response
+for the saved file and its download.
 
 Use `getXML()` for normal saves and downloads. Stop if it throws or returns
-an empty string. After an edit fails the preservation check, a mounted editor
-can still return its current, unchecked canvas through `getRecoveryXML()`.
+an empty string. After a successful import, a mounted editor can return its
+unchecked canvas through `getRecoveryXML()`, even if the first preservation
+check fails.
 Use this copy only for local recovery. It can omit content from the source.
 Recovery returns an empty string while loading or if the initial import failed.
 

@@ -56,7 +56,12 @@ Saving the table keeps the file in DMN 1.5. Use DMN Studio if you need to conver
 If the editor cannot preserve the file, Arena displays the original XML as read-only
 and disables **Save**. This can happen if the editor would drop a comment or a type
 constraint. **Download** gives you the original XML when you have permission to download it.
-Unsaved graphical changes are excluded. Review the source before making further changes.
+Unsaved graphical changes are excluded.
+
+If a save fails and the editor then switches to read-only mode, select
+**Download unsaved draft** before you reload or leave the file. This separate
+`.draft.dmn` copy contains the XML you submitted in the failed save. It excludes
+later edits. Check the draft against the saved file before you use it.
 
 ## Choose the Model Language
 

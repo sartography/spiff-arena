@@ -2,6 +2,7 @@ import {
   SyntheticEvent,
   useCallback,
   useEffect,
+  useLayoutEffect,
   useRef,
   useState,
 } from 'react';
@@ -245,6 +246,11 @@ export default function ProcessModelEditDiagram() {
     string | null
   >(null);
 
+  const [rejectedDmnXML, setRejectedDmnXML] = useState<string>();
+  const fileGeneration = useRef(0);
+  const fileType = searchParams.get('file_type');
+  const isDmn = fileType === 'dmn' || params.file_name?.endsWith('.dmn');
+
   const processModelPath = `process-models/${modifiedProcessModelId}`;
 
   const [callers, setCallers] = useState<ProcessReference[]>([]);
@@ -289,15 +295,32 @@ export default function ProcessModelEditDiagram() {
     };
   }, []);
 
+  // A file change can reuse this view. Discard drafts and ignore responses
+  // from the previous visit, even when the same file is opened again.
+  useLayoutEffect(() => {
+    setProcessModelFile(null);
+    setBpmnXmlForDiagramRendering(null);
+    setRejectedDmnXML(undefined);
+    return () => {
+      fileGeneration.current += 1;
+    };
+  }, [processModelPath, params.file_name, fileType]);
+
   useEffect(() => {
-    const fileResult = (result: any) => {
+    const generation = fileGeneration.current;
+    const fileResult = (result: ProcessFile) => {
+      if (generation !== fileGeneration.current) {
+        return;
+      }
       setProcessModelFile(result);
-      setBpmnXmlForDiagramRendering(result.file_contents);
+      setBpmnXmlForDiagramRendering(result.file_contents ?? null);
     };
     HttpService.makeCallToBackend({
       path: `/${processModelPath}?include_file_references=true`,
       successCallback: (result: any) => {
-        setProcessModel(result);
+        if (generation === fileGeneration.current) {
+          setProcessModel(result);
+        }
       },
     });
 
@@ -307,7 +330,7 @@ export default function ProcessModelEditDiagram() {
         successCallback: fileResult,
       });
     }
-  }, [processModelPath, params.file_name]);
+  }, [processModelPath, params.file_name, fileType]);
 
   useEffect(() => {
     const bpmnProcessIds = processModelFile?.bpmn_process_ids;
@@ -494,10 +517,25 @@ export default function ProcessModelEditDiagram() {
     formData.append('file', bpmnFile);
     formData.append('fileName', bpmnFile.name);
 
+    const generation = fileGeneration.current;
     HttpService.makeCallToBackend({
       path: url,
-      successCallback: navigateToProcessModelFile,
-      failureCallback: addError,
+      successCallback: (file: ProcessFile) => {
+        if (generation !== fileGeneration.current) {
+          return;
+        }
+        setRejectedDmnXML(undefined);
+        navigateToProcessModelFile(file);
+      },
+      failureCallback: (error: unknown) => {
+        if (generation !== fileGeneration.current) {
+          return;
+        }
+        if (isDmn && httpMethod === 'PUT') {
+          setRejectedDmnXML(bpmnXML);
+        }
+        addError(error);
+      },
       httpMethod,
       postBody: formData,
     });
@@ -1186,13 +1224,6 @@ export default function ProcessModelEditDiagram() {
     );
   };
 
-  // onLaunchBpmnEditor/onLaunchDmnEditor now provided by useDiagramNavigationHandlers
-
-  const isDmn = () => {
-    const fileName = params.file_name || '';
-    return searchParams.get('file_type') === 'dmn' || fileName.endsWith('.dmn');
-  };
-
   const unsavedChangesSaveTooltip = diagramHasChanges
     ? `${t('diagram_notifications_unsaved_changes_title')} ${t(
         'diagram_notifications_unsaved_changes_message',
@@ -1200,7 +1231,7 @@ export default function ProcessModelEditDiagram() {
     : undefined;
 
   const appropriateEditor = () => {
-    if (isDmn()) {
+    if (isDmn) {
       const savedDmnXML =
         processModelFile &&
         processModelFile.name === params.file_name &&
@@ -1209,11 +1240,16 @@ export default function ProcessModelEditDiagram() {
         ) === modifiedProcessModelId
           ? processModelFile.file_contents
           : undefined;
+      // Do not give an existing file another route's rendering XML as a fallback.
+      if (params.file_name && savedDmnXML == null) {
+        return null;
+      }
       return (
         <ReactDiagramEditor
           diagramType="dmn"
           diagramXML={bpmnXmlForDiagramRendering}
           savedDmnXML={savedDmnXML}
+          rejectedDmnXML={rejectedDmnXML}
           fileName={params.file_name}
           hasUnsavedChanges={diagramHasChanges}
           onDeleteFile={onDeleteFile}

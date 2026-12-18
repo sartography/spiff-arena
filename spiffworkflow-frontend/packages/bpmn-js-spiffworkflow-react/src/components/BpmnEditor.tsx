@@ -141,8 +141,7 @@ const BpmnEditor = forwardRef<BpmnEditorRef, BpmnEditorInternalProps>(
     );
     const dmnFormat = dmn?.format ?? defaultDmnFormat;
     const dmnSession = useRef<{
-      check: ReturnType<typeof checkDmnRoundTrip>;
-      refused: boolean;
+      check?: ReturnType<typeof checkDmnRoundTrip>;
     } | null>(null);
     const [diagramModelerState, setDiagramModelerState] = useState<any>(null);
     const [performingXmlUpdates, setPerformingXmlUpdates] = useState(false);
@@ -490,7 +489,7 @@ const BpmnEditor = forwardRef<BpmnEditorRef, BpmnEditorInternalProps>(
       const session = dmnSession.current;
       if (
         diagramType === 'dmn' &&
-        (!session || (session.refused && !recovery))
+        (!session || (!session.check && !recovery))
       ) {
         return '';
       }
@@ -499,11 +498,11 @@ const BpmnEditor = forwardRef<BpmnEditorRef, BpmnEditorInternalProps>(
       // Never export a previous file, even for local recovery.
       if (session !== dmnSession.current) return '';
       if (recovery) return xml;
-      if (session.refused) return '';
+      if (!session.check) return '';
       try {
         return session.check(xml);
       } catch (error) {
-        session.refused = true;
+        session.check = undefined;
         callbacksRef.current.onDmnStatus?.({ original: diagramXMLString });
         throw error;
       }
@@ -943,15 +942,20 @@ const BpmnEditor = forwardRef<BpmnEditorRef, BpmnEditorInternalProps>(
             const { warnings } = await modeler.importXML(xmlToImport);
             if (cancelled) return;
             if (warnings.length) {
+              dmnSession.current = {};
               callbacksRef.current.onDmnStatus?.({ original: xmlToImport });
               return;
             }
             const { xml } = await modeler.saveXML({ format: true });
             if (cancelled) return;
-            dmnSession.current = {
-              check: checkDmnRoundTrip(dmn, xml, modeler.getDefinitions()),
-              refused: false,
-            };
+            // A successful import provides a canvas for local recovery even
+            // when the first export cannot preserve the whole source.
+            dmnSession.current = {};
+            dmnSession.current.check = checkDmnRoundTrip(
+              dmn,
+              xml,
+              modeler.getDefinitions(),
+            );
             if (containerRef.current) containerRef.current.inert = false;
             callbacksRef.current.onDmnStatus?.('editable');
             return;
