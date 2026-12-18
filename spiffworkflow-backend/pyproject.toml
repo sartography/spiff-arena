@@ -25,7 +25,7 @@ dependencies = [
     "sentry-sdk[flask] >=2.26",
     "spiffworkflow-connector-command",
     "werkzeug >= 3.1.6",
-    "connexion[swagger-ui, flask, uvicorn] == 3.3.0",
+    "connexion[swagger-ui, flask, uvicorn] == 3.4.0",
     "lxml >= 6.1.0",
     "PyJWT >= 2.14.0",
     "APScheduler >=3.6.0",
