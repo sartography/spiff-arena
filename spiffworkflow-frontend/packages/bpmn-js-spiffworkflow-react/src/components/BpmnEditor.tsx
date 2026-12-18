@@ -944,6 +944,11 @@ const BpmnEditor = forwardRef<BpmnEditorRef, BpmnEditorInternalProps>(
         })
         .catch((error: any) => {
           console.error('Failed to import diagram XML:', error);
+          // A DMN file the editor cannot open is shown read-only.
+          if (diagramType === 'dmn' && !cancelled) {
+            dmnStateRef.current = 'readonly';
+            callbacksRef.current.onDmnReadOnly?.(xmlToImport);
+          }
         });
 
       // Zoom to fit after a short delay to ensure canvas is rendered

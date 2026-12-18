@@ -320,6 +320,19 @@ describe('content dmn-js cannot keep', () => {
     }
   });
 
+  it('fails the round trip when the export drops a comment outside the root', async () => {
+    const xml = fixture('shipping').replace(
+      '<definitions',
+      '<!-- reviewed by finance -->\n<definitions',
+    );
+    const { modeler, save } = await open(xml);
+    try {
+      expect(dmnRoundTrips(xml, await save())).toBe(false);
+    } finally {
+      modeler.destroy();
+    }
+  });
+
   it('fails the round trip when the export loses a type constraint', () => {
     const xml = fixture('constrained-type');
     const lost = xml.replace(/<typeConstraint.*<\/typeConstraint>/, '');

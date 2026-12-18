@@ -177,6 +177,15 @@ describe('BpmnEditor DMN versions', () => {
     await expect(ref.current?.getXML()).rejects.toThrow(/read-only/);
   });
 
+  it('is read-only when the file cannot be imported', async () => {
+    const xml = dmnFile('20191111');
+    dmn.pending = Promise.reject(new Error('unparsable content'));
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    const { ref, onDmnReadOnly } = open(xml);
+    await waitFor(() => expect(onDmnReadOnly).toHaveBeenCalledWith(xml));
+    await expect(ref.current?.getXML()).rejects.toThrow(/read-only/);
+  });
+
   it('saves nothing until the file has been checked', async () => {
     const xml = dmnFile('20191111');
     dmn.exported = xml;

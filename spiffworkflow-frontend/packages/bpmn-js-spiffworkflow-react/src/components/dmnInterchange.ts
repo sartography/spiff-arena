@@ -134,10 +134,10 @@ export function dmnRoundTrips(original: string, exported: string) {
   ) {
     return false;
   }
-  return (
-    JSON.stringify(content(before.documentElement)) ===
-    JSON.stringify(content(after.documentElement))
-  );
+  // Compare the whole document: comments can sit outside the root.
+  const all = (doc: Document) =>
+    JSON.stringify(Array.from(doc.childNodes, content));
+  return all(before) === all(after);
 }
 
 type ModdleObject = {
