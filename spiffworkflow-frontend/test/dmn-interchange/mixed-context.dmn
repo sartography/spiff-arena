@@ -1,0 +1,26 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<definitions xmlns="https://www.omg.org/spec/DMN/20191111/MODEL/" xmlns:dmndi="https://www.omg.org/spec/DMN/20191111/DMNDI/" xmlns:dc="http://www.omg.org/spec/DMN/20180521/DC/" id="Definitions_76910d7" name="DRD" namespace="http://camunda.org/schema/1.0/dmn">
+  <decision id="Approval" name="Decision">
+    <decisionTable id="decisionTable_1" hitPolicy="PRIORITY">
+      <input id="input_1">
+        <inputExpression id="inputExpression_1" typeRef="string">
+          <text>flag</text>
+        </inputExpression>
+      </input>
+      <output id="output_1" name="outcome" typeRef="string"><outputValues><text>"review", "allow"</text></outputValues></output>
+      <rule id="row_a"><inputEntry id="ia"><text>-</text></inputEntry><outputEntry id="oa"><text>"allow"</text></outputEntry></rule>
+      <rule id="row_b"><inputEntry id="ib"><text>-</text></inputEntry><outputEntry id="ob"><text>"review"</text></outputEntry></rule>
+    </decisionTable>
+  </decision>
+  <decision id="Boxed" name="Nested context">
+    <context id="cx"><contextEntry id="ce"><variable id="cv" name="amount" typeRef="number"/><literalExpression id="cl"><text>42</text></literalExpression></contextEntry></context>
+  </decision>
+  <dmndi:DMNDI>
+    <dmndi:DMNDiagram id="DMNDiagram_1cykosu">
+      <dmndi:DMNShape id="DMNShape_1dhfq2s" dmnElementRef="Approval">
+        <dc:Bounds height="80" width="180" x="157" y="151" />
+      </dmndi:DMNShape>
+      <dmndi:DMNShape id="BoxShape" dmnElementRef="Boxed"><dc:Bounds height="80" width="180" x="430" y="151"/></dmndi:DMNShape>
+    </dmndi:DMNDiagram>
+  </dmndi:DMNDI>
+</definitions>

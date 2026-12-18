@@ -10,6 +10,7 @@ import CliModule from 'bpmn-js-cli';
 
 // @ts-expect-error TS(7016) FIXME: Could not find a declaration file
 import DmnModeler from 'dmn-js/lib/Modeler';
+import { checkDmnRoundTrip, defaultDmnFormat, readDmn } from './dmnInterchange';
 import {
   DmnLanguagePropertiesModule,
   fileLanguages,
@@ -27,6 +28,7 @@ import React, {
   useCallback,
   forwardRef,
   useImperativeHandle,
+  useMemo,
   useRef,
   useId,
 } from 'react';
@@ -88,7 +90,10 @@ export type TaskMetadataItem =
 
 const DEFAULT_TASK_METADATA_KEYS: TaskMetadataItem[] = [];
 
+export type DmnStatus = 'loading' | 'editable' | { original: string };
+
 export interface BpmnEditorInternalProps extends BpmnEditorProps {
+  onDmnStatus?: (status: DmnStatus) => void;
   taskMetadataKeys?: TaskMetadataItem[] | null;
 }
 
@@ -98,6 +103,7 @@ const BpmnEditor = forwardRef<BpmnEditorRef, BpmnEditorInternalProps>(
       apiService,
       modifiedProcessModelId,
       diagramType,
+      onDmnStatus,
       diagramXML,
       fileName,
       tasks,
@@ -123,7 +129,18 @@ const BpmnEditor = forwardRef<BpmnEditorRef, BpmnEditorInternalProps>(
   ) => {
     const instanceId = useId().replace(/:/g, '-');
     const containerRef = useRef<HTMLDivElement>(null);
-    const [diagramXMLString, setDiagramXMLString] = useState('');
+    const [diagramXMLString, setDiagramXMLString] = useState(
+      diagramType === 'dmn' ? (diagramXML ?? '') : '',
+    );
+    const dmn = useMemo(
+      () =>
+        diagramType === 'dmn' && diagramXMLString
+          ? readDmn(diagramXMLString)
+          : null,
+      [diagramType, diagramXMLString],
+    );
+    const dmnFormat = dmn?.format ?? defaultDmnFormat;
+    const checkDmn = useRef<ReturnType<typeof checkDmnRoundTrip> | null>(null);
     const [diagramModelerState, setDiagramModelerState] = useState<any>(null);
     const [performingXmlUpdates, setPerformingXmlUpdates] = useState(false);
     const diagramFetchedRef = useRef(false);
@@ -464,15 +481,26 @@ const BpmnEditor = forwardRef<BpmnEditorRef, BpmnEditorInternalProps>(
       if (!diagramModelerState) {
         return '';
       }
+      const check = checkDmn.current;
+      if (diagramType === 'dmn' && !check) return '';
       const { xml } = await diagramModelerState.saveXML({ format: true });
-      return xml;
+      if (!check) return xml;
+      // An older export cannot be saved against a newer revision.
+      if (check !== checkDmn.current) return '';
+      try {
+        return check(xml);
+      } catch (error) {
+        checkDmn.current = null;
+        onDmnStatus?.({ original: diagramXMLString });
+        throw error;
+      }
     }
 
     // Expose methods to parent via ref
     useImperativeHandle(ref, () => ({
       getXML: async () => {
         const xml = await serializeXML();
-        checkDecisionResults(diagramXMLString, xml);
+        if (diagramType !== 'dmn') checkDecisionResults(diagramXMLString, xml);
         return xml;
       },
       // Re-read the canvas so recovery includes edits made since the failed save.
@@ -624,6 +652,7 @@ const BpmnEditor = forwardRef<BpmnEditorRef, BpmnEditorInternalProps>(
         });
       } else if (diagramType === 'dmn') {
         diagramModeler = new DmnModeler({
+          moddleExtensions: dmnFormat,
           decisionTable: fileLanguages(),
           literalExpression: fileLanguages(),
           container: `#${canvasId}`,
@@ -867,7 +896,7 @@ const BpmnEditor = forwardRef<BpmnEditorRef, BpmnEditorInternalProps>(
           diagramModeler.destroy();
         }
       };
-    }, [diagramType, taskMetadataKeys]);
+    }, [diagramType, taskMetadataKeys, dmnFormat]);
 
     // Display the diagram
     useEffect(() => {
@@ -881,6 +910,10 @@ const BpmnEditor = forwardRef<BpmnEditorRef, BpmnEditorInternalProps>(
       const modeler = diagramModelerState;
       const xmlToImport = diagramXMLString;
       const fileToImport = fileName;
+      if (diagramType === 'dmn') {
+        onDmnStatus?.('loading');
+        if (containerRef.current) containerRef.current.inert = true;
+      }
 
       importQueueRef.current = importQueueRef.current
         .catch(() => undefined)
@@ -889,12 +922,33 @@ const BpmnEditor = forwardRef<BpmnEditorRef, BpmnEditorInternalProps>(
             return;
           }
           if (diagramType === 'dmn') {
+            if (!dmn) {
+              onDmnStatus?.({ original: xmlToImport });
+              return;
+            }
             openDmnFile(modeler, fileToImport);
+            const { warnings } = await modeler.importXML(xmlToImport);
+            if (cancelled) return;
+            if (warnings.length) {
+              onDmnStatus?.({ original: xmlToImport });
+              return;
+            }
+            const { xml } = await modeler.saveXML({ format: true });
+            if (cancelled) return;
+            checkDmn.current = checkDmnRoundTrip(dmn, xml);
+            if (containerRef.current) containerRef.current.inert = false;
+            onDmnStatus?.('editable');
+            return;
           }
           await modeler.importXML(xmlToImport);
           restoreCorrelationKeysFromXml(xmlToImport, modeler);
         })
         .catch((error: any) => {
+          if (cancelled) return;
+          if (diagramType === 'dmn') {
+            onDmnStatus?.({ original: xmlToImport });
+            return;
+          }
           console.error('Failed to import diagram XML:', error);
         });
 
@@ -903,6 +957,7 @@ const BpmnEditor = forwardRef<BpmnEditorRef, BpmnEditorInternalProps>(
         try {
           let modeler = diagramModelerState;
           if (diagramType === 'dmn') {
+            if (diagramModelerState.getActiveView()?.type !== 'drd') return;
             modeler = diagramModelerState.getActiveViewer();
           }
           if (modeler) {
@@ -917,10 +972,11 @@ const BpmnEditor = forwardRef<BpmnEditorRef, BpmnEditorInternalProps>(
 
       return () => {
         cancelled = true;
+        checkDmn.current = null;
         clearTimeout(timeoutId);
       };
       // A new file always arrives with new XML, so fileName needs no dependency.
-    }, [diagramXMLString, diagramModelerState, diagramType]);
+    }, [diagramXMLString, diagramModelerState, diagramType, dmn, onDmnStatus]);
 
     // Respond to upstream diagram XML changes (e.g., navigation between files)
     useEffect(() => {
@@ -964,7 +1020,7 @@ const BpmnEditor = forwardRef<BpmnEditorRef, BpmnEditorInternalProps>(
         const { error } = event;
 
         if (error) {
-          handleError(error);
+          if (diagramType !== 'dmn') handleError(error);
           return;
         }
 

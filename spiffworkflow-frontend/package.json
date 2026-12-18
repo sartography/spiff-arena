@@ -39,6 +39,7 @@
     "diagram-js": "^15.4.0",
     "dmn-js": "^18.2.0",
     "dmn-js-properties-panel": "^3.13.1",
+    "dmn-moddle": "^12.3.0",
     "dompurify": "^3.4.15",
     "i18next": "^25.4.2",
     "i18next-browser-languagedetector": "^8.0.0",

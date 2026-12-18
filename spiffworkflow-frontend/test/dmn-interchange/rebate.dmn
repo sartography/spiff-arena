@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<definitions xmlns="https://www.omg.org/spec/DMN/20240513/MODEL/" xmlns:shop="urn:merchant:review"
+  id="RebateModel" name="Rebate" namespace="urn:rebate">
+  <decision id="rebate" name="Member rebate">
+    <extensionElements><shop:review stage="pilot"><shop:team>Sales</shop:team></shop:review></extensionElements>
+    <decisionTable id="offers" hitPolicy="COLLECT">
+      <input id="member"><inputExpression id="level" typeRef="string"><text>"member"</text></inputExpression></input>
+      <output id="amount" name="rebateAmount" typeRef="number"><outputValues id="amounts"><text>15, 10</text></outputValues></output>
+      <rule id="memberOffer"><inputEntry id="matchMember"><text>"member"</text></inputEntry>
+        <outputEntry id="rebateValue"><text>10</text></outputEntry></rule>
+    </decisionTable>
+  </decision>
+</definitions>

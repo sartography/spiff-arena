@@ -102,6 +102,8 @@
   "details": "Details",
   "details_label": "Details",
   "configured_retries": "Configured retries",
+  "diagram_dmn_original": "Original DMN source",
+  "diagram_dmn_source_only": "The diagram editor cannot preserve all of this file. Save is disabled. The original XML is shown below without any unsaved edits.",
   "diagram_download": "Download",
   "diagram_download_recovery": "Download recovery copy",
   "diagram_recovery_warning": "The recovery copy includes your current edits. Result fields may be missing or changed. Check the XML before using it.",

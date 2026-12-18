@@ -13,7 +13,10 @@ import {
   ProcessReferencesDialog,
   DiagramNavigationBreadcrumbs,
 } from '../../packages/bpmn-js-spiffworkflow-react/src';
-import type { DiagramNavigationItem } from '../../packages/bpmn-js-spiffworkflow-react/src';
+import type {
+  DiagramNavigationItem,
+  DmnStatus,
+} from '../../packages/bpmn-js-spiffworkflow-react/src';
 
 import { modifyProcessIdentifierForPathParam } from '../helpers';
 import { useUriListForPermissions } from '../hooks/UriListForPermissions';
@@ -114,6 +117,13 @@ export default function ReactDiagramEditor({
     diagramType,
   ]);
   const diagramGeneration = useRef(0);
+  const [dmnStatus, setDmnStatus] = useState<DmnStatus>('loading');
+  const sourceOnly =
+    diagramType === 'dmn' && typeof dmnStatus === 'object' ? dmnStatus : null;
+  const dmnSaveDisabled = diagramType === 'dmn' && dmnStatus !== 'editable';
+  useLayoutEffect(() => {
+    setDmnStatus('loading');
+  }, [diagramKey, diagramXML]);
 
   useLayoutEffect(() => {
     setSerializationError(null);
@@ -175,7 +185,7 @@ export default function ReactDiagramEditor({
   }
 
   async function handleSave() {
-    if (!saveDiagram) {
+    if (!saveDiagram || dmnSaveDisabled) {
       return;
     }
     const xml = await serializeDiagram();
@@ -197,7 +207,7 @@ export default function ReactDiagramEditor({
   }
 
   const downloadXmlFile = async (mode: 'checked' | 'recovery') => {
-    const xml = await serializeDiagram(mode);
+    const xml = sourceOnly?.original ?? (await serializeDiagram(mode));
     if (xml) {
       const element = document.createElement('a');
       const file = new Blob([xml], {
@@ -314,7 +324,7 @@ export default function ReactDiagramEditor({
       <DiagramActionBar
         canSave={ability.can('PUT', targetUris.processModelFileShowPath)}
         onSave={handleSave}
-        saveDisabled={disableSaveButton}
+        saveDisabled={disableSaveButton || dmnSaveDisabled}
         saveLabel={t('save')}
         saveRequiresAttention={hasUnsavedChanges}
         saveTooltip={saveTooltip}
@@ -395,7 +405,7 @@ export default function ReactDiagramEditor({
               viewXmlLabel={t('diagram_view_xml')}
             />
           )}
-          {diagramControlButtons()}
+          {!sourceOnly && diagramControlButtons()}
         </Box>
         <Box
           sx={{
@@ -415,7 +425,7 @@ export default function ReactDiagramEditor({
           </div>
         </Box>
       </Box>
-      {serializationError && (
+      {serializationError && !sourceOnly && (
         <Alert severity="error">
           {serializationError.message}
           {canRecover && (
@@ -437,33 +447,56 @@ export default function ReactDiagramEditor({
         </Alert>
       )}
       {showReferences()}
-      <BpmnEditor
-        key={diagramKey}
-        ref={bpmnEditorRef}
-        apiService={spiffBpmnApiService}
-        modifiedProcessModelId={modifiedProcessModelId}
-        diagramType={diagramType as 'bpmn' | 'dmn' | 'readonly'}
-        diagramXML={diagramXML}
-        fileName={fileName}
-        tasks={tasks}
-        url={url}
-        taskMetadataKeys={TASK_METADATA}
-        onCallActivityOverlayClick={onCallActivityOverlayClick}
-        onDataStoresRequested={onDataStoresRequested}
-        onDmnFilesRequested={onDmnFilesRequested}
-        onElementClick={onElementClick}
-        onElementsChanged={onElementsChanged}
-        onJsonSchemaFilesRequested={onJsonSchemaFilesRequested}
-        onLaunchBpmnEditor={onLaunchBpmnEditor}
-        onLaunchDmnEditor={onLaunchDmnEditor}
-        onLaunchJsonSchemaEditor={onLaunchJsonSchemaEditor}
-        onLaunchMarkdownEditor={onLaunchMarkdownEditor}
-        onLaunchScriptEditor={onLaunchScriptEditor}
-        onLaunchMessageEditor={onLaunchMessageEditor}
-        onMessagesRequested={onMessagesRequested}
-        onSearchProcessModels={onSearchProcessModels}
-        onServiceTasksRequested={onServiceTasksRequested}
-      />
+      {sourceOnly ? (
+        <>
+          <Alert severity="warning">{t('diagram_dmn_source_only')}</Alert>
+          <Box
+            component="textarea"
+            aria-label={t('diagram_dmn_original')}
+            readOnly
+            value={sourceOnly.original}
+            spellCheck={false}
+            sx={{
+              p: 2,
+              width: '100%',
+              height: '100%',
+              minHeight: 320,
+              fontFamily: 'monospace',
+              color: 'text.primary',
+              bgcolor: 'background.paper',
+            }}
+          />
+        </>
+      ) : (
+        <BpmnEditor
+          key={diagramKey}
+          onDmnStatus={setDmnStatus}
+          ref={bpmnEditorRef}
+          apiService={spiffBpmnApiService}
+          modifiedProcessModelId={modifiedProcessModelId}
+          diagramType={diagramType as 'bpmn' | 'dmn' | 'readonly'}
+          diagramXML={diagramXML}
+          fileName={fileName}
+          tasks={tasks}
+          url={url}
+          taskMetadataKeys={TASK_METADATA}
+          onCallActivityOverlayClick={onCallActivityOverlayClick}
+          onDataStoresRequested={onDataStoresRequested}
+          onDmnFilesRequested={onDmnFilesRequested}
+          onElementClick={onElementClick}
+          onElementsChanged={onElementsChanged}
+          onJsonSchemaFilesRequested={onJsonSchemaFilesRequested}
+          onLaunchBpmnEditor={onLaunchBpmnEditor}
+          onLaunchDmnEditor={onLaunchDmnEditor}
+          onLaunchJsonSchemaEditor={onLaunchJsonSchemaEditor}
+          onLaunchMarkdownEditor={onLaunchMarkdownEditor}
+          onLaunchScriptEditor={onLaunchScriptEditor}
+          onLaunchMessageEditor={onLaunchMessageEditor}
+          onMessagesRequested={onMessagesRequested}
+          onSearchProcessModels={onSearchProcessModels}
+          onServiceTasksRequested={onServiceTasksRequested}
+        />
+      )}
     </>
   );
 }

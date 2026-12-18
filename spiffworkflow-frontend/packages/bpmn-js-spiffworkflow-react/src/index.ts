@@ -18,6 +18,7 @@ export { default as DiagramNavigationBreadcrumbs } from './components/DiagramNav
 export type {
     BpmnEditorRef,
     BpmnEditorInternalProps,
+    DmnStatus,
 } from './components/BpmnEditor';
 
 // Type exports

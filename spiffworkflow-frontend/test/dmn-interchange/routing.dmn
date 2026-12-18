@@ -1,0 +1,47 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<definitions xmlns="https://www.omg.org/spec/DMN/20240513/MODEL/"
+             xmlns:dmndi="https://www.omg.org/spec/DMN/20230324/DMNDI/"
+             xmlns:dc="http://www.omg.org/spec/DMN/20180521/DC/"
+             xmlns:di="http://www.omg.org/spec/DMN/20180521/DI/"
+             xmlns:vendor="urn:example:review"
+             id="RoutingModel" name="Routing" namespace="urn:example:routing">
+  <decision id="Flag" name="Flag">
+    <literalExpression id="FlagValue"><text>true</text></literalExpression>
+  </decision>
+  <decision id="Route" name="Choose route">
+    <extensionElements>
+      <vendor:review stage="draft"><vendor:owner>Operations</vendor:owner></vendor:review>
+    </extensionElements>
+    <informationRequirement id="NeedsFlag"><requiredDecision href="#Flag"/></informationRequirement>
+    <decisionTable id="RoutingTable" hitPolicy="PRIORITY">
+      <input id="FlagColumn"><inputExpression id="ReadFlag" typeRef="boolean"><text>Flag</text></inputExpression></input>
+      <output id="RouteColumn" name="route" typeRef="string">
+        <outputValues id="Ranking"><text>"review", "allow"</text></outputValues>
+      </output>
+      <annotation name="Reason"/>
+      <rule id="RowZ">
+        <inputEntry id="FlagZ"><text>-</text></inputEntry>
+        <outputEntry id="RouteZ"><text>"allow"</text></outputEntry>
+        <annotationEntry><text>Default route</text></annotationEntry>
+      </rule>
+      <rule id="RowA">
+        <inputEntry id="FlagA"><text>true</text></inputEntry>
+        <outputEntry id="RouteA"><text>"review"</text></outputEntry>
+        <annotationEntry><text>Needs review</text></annotationEntry>
+      </rule>
+    </decisionTable>
+  </decision>
+  <dmndi:DMNDI>
+    <dmndi:DMNDiagram id="Overview" name="Overview">
+      <dmndi:DMNShape id="FlagShape" dmnElementRef="Flag"><dc:Bounds x="60" y="180" width="120" height="60"/></dmndi:DMNShape>
+      <dmndi:DMNShape id="RouteShape" dmnElementRef="Route"><dc:Bounds x="240" y="40" width="120" height="60"/></dmndi:DMNShape>
+      <dmndi:DMNEdge id="FlagEdge" dmnElementRef="NeedsFlag">
+        <di:waypoint x="120" y="180"/><di:waypoint x="120" y="140"/>
+        <di:waypoint x="300" y="140"/><di:waypoint x="300" y="100"/>
+      </dmndi:DMNEdge>
+    </dmndi:DMNDiagram>
+    <dmndi:DMNDiagram id="Inputs" name="Inputs">
+      <dmndi:DMNShape id="DetailFlag" dmnElementRef="Flag"><dc:Bounds x="36" y="42" width="140" height="64"/></dmndi:DMNShape>
+    </dmndi:DMNDiagram>
+  </dmndi:DMNDI>
+</definitions>
