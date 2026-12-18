@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<definitions xmlns="https://www.omg.org/spec/DMN/20211108/MODEL/"
+  id="ShippingModel" name="Shipping" namespace="urn:shipping">
+  <decision id="shipping" name="Shipping fees">
+    <decisionTable id="fees" hitPolicy="COLLECT">
+      <input id="service"><inputExpression id="serviceName" typeRef="string"><text>"ground"</text></inputExpression>
+        <inputValues id="services"><text>"ground", "air"</text></inputValues></input>
+      <output id="fee" name="fee" typeRef="number"/>
+      <rule id="ground"><inputEntry id="groundService"><text>"ground"</text></inputEntry>
+        <outputEntry id="groundFee"><text>4</text></outputEntry></rule>
+      <rule id="air"><inputEntry id="airService"><text>"air"</text></inputEntry>
+        <outputEntry id="airFee"><text>18</text></outputEntry></rule>
+    </decisionTable>
+  </decision>
+</definitions>

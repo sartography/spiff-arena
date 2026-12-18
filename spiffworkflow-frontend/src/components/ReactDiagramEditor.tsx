@@ -114,6 +114,12 @@ export default function ReactDiagramEditor({
     diagramType,
   ]);
   const diagramGeneration = useRef(0);
+  // The source of a DMN file the editor cannot write back unchanged.
+  const [dmnReadOnly, setDmnReadOnly] = useState<string | null>(null);
+
+  useLayoutEffect(() => {
+    setDmnReadOnly(null);
+  }, [diagramKey, diagramXML]);
 
   useLayoutEffect(() => {
     setSerializationError(null);
@@ -197,7 +203,7 @@ export default function ReactDiagramEditor({
   }
 
   const downloadXmlFile = async (mode: 'checked' | 'recovery') => {
-    const xml = await serializeDiagram(mode);
+    const xml = dmnReadOnly ?? (await serializeDiagram(mode));
     if (xml) {
       const element = document.createElement('a');
       const file = new Blob([xml], {
@@ -314,7 +320,7 @@ export default function ReactDiagramEditor({
       <DiagramActionBar
         canSave={ability.can('PUT', targetUris.processModelFileShowPath)}
         onSave={handleSave}
-        saveDisabled={disableSaveButton}
+        saveDisabled={disableSaveButton || dmnReadOnly !== null}
         saveLabel={t('save')}
         saveRequiresAttention={hasUnsavedChanges}
         saveTooltip={saveTooltip}
@@ -395,7 +401,7 @@ export default function ReactDiagramEditor({
               viewXmlLabel={t('diagram_view_xml')}
             />
           )}
-          {diagramControlButtons()}
+          {dmnReadOnly === null && diagramControlButtons()}
         </Box>
         <Box
           sx={{
@@ -437,33 +443,56 @@ export default function ReactDiagramEditor({
         </Alert>
       )}
       {showReferences()}
-      <BpmnEditor
-        key={diagramKey}
-        ref={bpmnEditorRef}
-        apiService={spiffBpmnApiService}
-        modifiedProcessModelId={modifiedProcessModelId}
-        diagramType={diagramType as 'bpmn' | 'dmn' | 'readonly'}
-        diagramXML={diagramXML}
-        fileName={fileName}
-        tasks={tasks}
-        url={url}
-        taskMetadataKeys={TASK_METADATA}
-        onCallActivityOverlayClick={onCallActivityOverlayClick}
-        onDataStoresRequested={onDataStoresRequested}
-        onDmnFilesRequested={onDmnFilesRequested}
-        onElementClick={onElementClick}
-        onElementsChanged={onElementsChanged}
-        onJsonSchemaFilesRequested={onJsonSchemaFilesRequested}
-        onLaunchBpmnEditor={onLaunchBpmnEditor}
-        onLaunchDmnEditor={onLaunchDmnEditor}
-        onLaunchJsonSchemaEditor={onLaunchJsonSchemaEditor}
-        onLaunchMarkdownEditor={onLaunchMarkdownEditor}
-        onLaunchScriptEditor={onLaunchScriptEditor}
-        onLaunchMessageEditor={onLaunchMessageEditor}
-        onMessagesRequested={onMessagesRequested}
-        onSearchProcessModels={onSearchProcessModels}
-        onServiceTasksRequested={onServiceTasksRequested}
-      />
+      {dmnReadOnly !== null ? (
+        <>
+          <Alert severity="warning">{t('diagram_dmn_read_only')}</Alert>
+          <Box
+            component="textarea"
+            aria-label={t('diagram_dmn_source')}
+            readOnly
+            value={dmnReadOnly}
+            spellCheck={false}
+            sx={{
+              p: 2,
+              width: '100%',
+              minHeight: 320,
+              flex: 1,
+              fontFamily: 'monospace',
+              color: 'text.primary',
+              bgcolor: 'background.paper',
+            }}
+          />
+        </>
+      ) : (
+        <BpmnEditor
+          key={diagramKey}
+          ref={bpmnEditorRef}
+          onDmnReadOnly={setDmnReadOnly}
+          apiService={spiffBpmnApiService}
+          modifiedProcessModelId={modifiedProcessModelId}
+          diagramType={diagramType as 'bpmn' | 'dmn' | 'readonly'}
+          diagramXML={diagramXML}
+          fileName={fileName}
+          tasks={tasks}
+          url={url}
+          taskMetadataKeys={TASK_METADATA}
+          onCallActivityOverlayClick={onCallActivityOverlayClick}
+          onDataStoresRequested={onDataStoresRequested}
+          onDmnFilesRequested={onDmnFilesRequested}
+          onElementClick={onElementClick}
+          onElementsChanged={onElementsChanged}
+          onJsonSchemaFilesRequested={onJsonSchemaFilesRequested}
+          onLaunchBpmnEditor={onLaunchBpmnEditor}
+          onLaunchDmnEditor={onLaunchDmnEditor}
+          onLaunchJsonSchemaEditor={onLaunchJsonSchemaEditor}
+          onLaunchMarkdownEditor={onLaunchMarkdownEditor}
+          onLaunchScriptEditor={onLaunchScriptEditor}
+          onLaunchMessageEditor={onLaunchMessageEditor}
+          onMessagesRequested={onMessagesRequested}
+          onSearchProcessModels={onSearchProcessModels}
+          onServiceTasksRequested={onServiceTasksRequested}
+        />
+      )}
     </>
   );
 }

@@ -11,6 +11,13 @@ import CliModule from 'bpmn-js-cli';
 // @ts-expect-error TS(7016) FIXME: Could not find a declaration file
 import DmnModeler from 'dmn-js/lib/Modeler';
 import {
+  allowGenericExtensions,
+  defaultDmnFormat,
+  dmnFormat,
+  dmnRoundTrips,
+  KeepVendorContentModule,
+} from './dmnInterchange';
+import {
   DmnLanguagePropertiesModule,
   fileLanguages,
   openDmnFile,
@@ -27,6 +34,7 @@ import React, {
   useCallback,
   forwardRef,
   useImperativeHandle,
+  useMemo,
   useRef,
   useId,
 } from 'react';
@@ -89,6 +97,9 @@ export type TaskMetadataItem =
 const DEFAULT_TASK_METADATA_KEYS: TaskMetadataItem[] = [];
 
 export interface BpmnEditorInternalProps extends BpmnEditorProps {
+  // Called with the source XML when the editor cannot open a DMN file or
+  // cannot write all of it back. getXML then throws for that file.
+  onDmnReadOnly?: (xml: string) => void;
   taskMetadataKeys?: TaskMetadataItem[] | null;
 }
 
@@ -100,6 +111,7 @@ const BpmnEditor = forwardRef<BpmnEditorRef, BpmnEditorInternalProps>(
       diagramType,
       diagramXML,
       fileName,
+      onDmnReadOnly,
       tasks,
       url,
       taskMetadataKeys = DEFAULT_TASK_METADATA_KEYS,
@@ -123,7 +135,17 @@ const BpmnEditor = forwardRef<BpmnEditorRef, BpmnEditorInternalProps>(
   ) => {
     const instanceId = useId().replace(/:/g, '-');
     const containerRef = useRef<HTMLDivElement>(null);
-    const [diagramXMLString, setDiagramXMLString] = useState('');
+    // Start with the DMN source so the modeler is built for its version.
+    const [diagramXMLString, setDiagramXMLString] = useState(
+      diagramType === 'dmn' ? (diagramXML ?? '') : '',
+    );
+    const dmnModdle = useMemo(
+      () =>
+        (diagramType === 'dmn' && dmnFormat(diagramXMLString)) ||
+        defaultDmnFormat,
+      [diagramType, diagramXMLString],
+    );
+    const dmnStateRef = useRef<'loading' | 'editable' | 'readonly'>('loading');
     const [diagramModelerState, setDiagramModelerState] = useState<any>(null);
     const [performingXmlUpdates, setPerformingXmlUpdates] = useState(false);
     const diagramFetchedRef = useRef(false);
@@ -140,6 +162,7 @@ const BpmnEditor = forwardRef<BpmnEditorRef, BpmnEditorInternalProps>(
     const appliedTaskMarkersRef = useRef<[string, string][]>([]);
     const appliedTaskOverlayIdsRef = useRef<string[]>([]);
     const callbacksRef = useRef({
+      onDmnReadOnly,
       onCallActivityOverlayClick,
       onDataStoresRequested,
       onDmnFilesRequested,
@@ -160,6 +183,7 @@ const BpmnEditor = forwardRef<BpmnEditorRef, BpmnEditorInternalProps>(
     // Update callbacks ref when callbacks change
     useEffect(() => {
       callbacksRef.current = {
+        onDmnReadOnly,
         onCallActivityOverlayClick,
         onDataStoresRequested,
         onDmnFilesRequested,
@@ -177,6 +201,7 @@ const BpmnEditor = forwardRef<BpmnEditorRef, BpmnEditorInternalProps>(
         onServiceTasksRequested,
       };
     }, [
+      onDmnReadOnly,
       onCallActivityOverlayClick,
       onDataStoresRequested,
       onDmnFilesRequested,
@@ -471,6 +496,12 @@ const BpmnEditor = forwardRef<BpmnEditorRef, BpmnEditorInternalProps>(
     // Expose methods to parent via ref
     useImperativeHandle(ref, () => ({
       getXML: async () => {
+        if (diagramType === 'dmn' && dmnStateRef.current !== 'editable') {
+          if (dmnStateRef.current === 'readonly') {
+            throw new Error('This DMN file is read-only.');
+          }
+          return '';
+        }
         const xml = await serializeXML();
         checkDecisionResults(diagramXMLString, xml);
         return xml;
@@ -624,7 +655,13 @@ const BpmnEditor = forwardRef<BpmnEditorRef, BpmnEditorInternalProps>(
         });
       } else if (diagramType === 'dmn') {
         diagramModeler = new DmnModeler({
-          decisionTable: fileLanguages(),
+          moddleExtensions: dmnModdle,
+          decisionTable: {
+            additionalModules: [
+              ...fileLanguages().additionalModules,
+              KeepVendorContentModule,
+            ],
+          },
           literalExpression: fileLanguages(),
           container: `#${canvasId}`,
           drd: {
@@ -867,7 +904,7 @@ const BpmnEditor = forwardRef<BpmnEditorRef, BpmnEditorInternalProps>(
           diagramModeler.destroy();
         }
       };
-    }, [diagramType, taskMetadataKeys]);
+    }, [diagramType, taskMetadataKeys, dmnModdle]);
 
     // Display the diagram
     useEffect(() => {
@@ -881,6 +918,7 @@ const BpmnEditor = forwardRef<BpmnEditorRef, BpmnEditorInternalProps>(
       const modeler = diagramModelerState;
       const xmlToImport = diagramXMLString;
       const fileToImport = fileName;
+      dmnStateRef.current = 'loading';
 
       importQueueRef.current = importQueueRef.current
         .catch(() => undefined)
@@ -891,11 +929,29 @@ const BpmnEditor = forwardRef<BpmnEditorRef, BpmnEditorInternalProps>(
           if (diagramType === 'dmn') {
             openDmnFile(modeler, fileToImport);
           }
-          await modeler.importXML(xmlToImport);
+          const { warnings } = await modeler.importXML(xmlToImport);
+          if (diagramType === 'dmn') {
+            if (cancelled) return;
+            allowGenericExtensions(modeler.getDefinitions());
+            const { xml } = await modeler.saveXML({ format: true });
+            if (cancelled) return;
+            if (warnings.length || !dmnRoundTrips(xmlToImport, xml)) {
+              dmnStateRef.current = 'readonly';
+              callbacksRef.current.onDmnReadOnly?.(xmlToImport);
+              return;
+            }
+            dmnStateRef.current = 'editable';
+            return;
+          }
           restoreCorrelationKeysFromXml(xmlToImport, modeler);
         })
         .catch((error: any) => {
           console.error('Failed to import diagram XML:', error);
+          // A DMN file the editor cannot open, such as DMN 1.1 or 1.2, is shown read-only.
+          if (diagramType === 'dmn' && !cancelled) {
+            dmnStateRef.current = 'readonly';
+            callbacksRef.current.onDmnReadOnly?.(xmlToImport);
+          }
         });
 
       // Zoom to fit after a short delay to ensure canvas is rendered

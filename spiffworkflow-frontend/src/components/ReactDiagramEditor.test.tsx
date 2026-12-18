@@ -17,13 +17,15 @@ vi.mock('../hooks/PermissionService', () => ({
 
 const getXML = vi.fn<() => Promise<string>>();
 const getRecoveryXML = vi.fn<() => Promise<string>>();
+const editorProps = vi.hoisted(() => ({ current: null as any }));
 vi.mock(
   '../../packages/bpmn-js-spiffworkflow-react/src/components/BpmnEditor',
   async () => {
     const { forwardRef, useImperativeHandle } = await import('react');
     return {
-      default: forwardRef(function BpmnEditor(_props, ref) {
+      default: forwardRef(function BpmnEditor(props: any, ref) {
         useImperativeHandle(ref, () => ({ getXML, getRecoveryXML }));
+        editorProps.current = props;
         return null;
       }),
     };
@@ -190,5 +192,63 @@ describe('diagram serialization errors', () => {
     save();
     await waitFor(() => expect(saveDiagram).toHaveBeenCalledWith('<xml/>'));
     expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+  });
+});
+
+describe('read-only DMN files', () => {
+  const dmnProps = {
+    ...props,
+    fileName: 'a.dmn',
+    diagramType: 'dmn',
+    diagramXML: '<definitions/>',
+    navigationStack: [{ modifiedProcessModelId: 'model', fileName: 'a.dmn' }],
+    onNavigate: vi.fn(),
+  };
+
+  beforeEach(() => {
+    getXML.mockReset();
+    saveDiagram.mockReset();
+    can.mockReturnValue(true);
+  });
+
+  afterEach(() => {
+    vi.restoreAllMocks();
+    vi.unstubAllGlobals();
+  });
+
+  it('shows the source, disables Save and downloads the source', async () => {
+    const createObjectURL = vi.fn((_file: Blob) => 'blob:test');
+    vi.stubGlobal(
+      'URL',
+      class extends URL {
+        static readonly createObjectURL = createObjectURL;
+        static readonly revokeObjectURL = vi.fn();
+      },
+    );
+    const click = vi
+      .spyOn(HTMLAnchorElement.prototype, 'click')
+      .mockImplementation(() => {});
+    const { rerender } = render(<ReactDiagramEditor {...dmnProps} />, {
+      wrapper: MemoryRouter,
+    });
+    act(() => editorProps.current.onDmnReadOnly('<original/>'));
+
+    expect(screen.getByRole('textbox', { name: 'DMN source' })).toHaveValue(
+      '<original/>',
+    );
+    expect(screen.getByRole('alert')).toHaveTextContent('read-only');
+    expect(screen.getByRole('button', { name: 'Save' })).toBeDisabled();
+
+    fireEvent.click(screen.getByTestId('diagram-file-chip'));
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Download' }));
+    await waitFor(() => expect(click).toHaveBeenCalledOnce());
+    const reader = new FileReader();
+    reader.readAsText(createObjectURL.mock.calls[0][0]);
+    await waitFor(() => expect(reader.result).toBe('<original/>'));
+    expect(getXML).not.toHaveBeenCalled();
+
+    rerender(<ReactDiagramEditor {...dmnProps} fileName="b.dmn" />);
+    expect(screen.queryByRole('textbox')).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Save' })).toBeEnabled();
   });
 });

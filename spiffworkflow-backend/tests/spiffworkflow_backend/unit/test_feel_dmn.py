@@ -310,6 +310,26 @@ def test_model_tester_runs_a_feel_file(app: Flask, tmp_path: Path) -> None:
 
 
 class TestSavedFeelDecision(BaseTest):
+    @pytest.mark.parametrize("version", ["20211108", "20230324", "20240513"], ids=["dmn-1-4", "dmn-1-5", "dmn-1-6"])
+    def test_saved_file_in_a_later_dmn_version_runs(self, app: Flask, with_db_and_bpmn_file_cleanup: None, version: str) -> None:
+        # Arena's editor saves DMN 1.4 to 1.6 files in their own version.
+        process_model = load_test_spec("test_group/feel_dmn", process_model_source_directory="feel_dmn")
+        dmn = SpecFileService.get_data(process_model, "policy.dmn").replace(b"20191111/MODEL", f"{version}/MODEL".encode())
+        if version >= "20230324":
+            constraint = (
+                b'<itemDefinition id="points" name="Points"><typeRef>number</typeRef>'
+                b"<typeConstraint><text>[0..10]</text></typeConstraint></itemDefinition>"
+            )
+            dmn = dmn.replace(b'<decision id="score"', constraint + b'<decision id="score"')
+        SpecFileService.update_file(process_model, "policy.dmn", dmn)
+
+        instance = self.create_process_instance_from_process_model(process_model)
+        runtime = ProcessInstanceRuntime(instance)
+        runtime.do_engine_steps(save=True)
+        self.complete_next_manual_task(runtime)
+        assert instance.status == ProcessInstanceStatus.complete.value
+        assert runtime.get_data() == {"score": 2}
+
     def test_paused_call_keeps_its_saved_dependency_after_an_edit(self, app: Flask, with_db_and_bpmn_file_cleanup: None) -> None:
         process_model = load_test_spec("test_group/feel_dmn", process_model_source_directory="feel_dmn")
         caller = process_bpmn(

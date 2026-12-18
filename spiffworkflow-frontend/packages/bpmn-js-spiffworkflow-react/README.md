@@ -19,7 +19,7 @@ React components for BPMN/DMN diagram editing, built on [bpmn-js-spiffworkflow](
 Your app must install these dependencies:
 
 ```bash
-npm install react react-dom bpmn-js bpmn-js-properties-panel bpmn-js-spiffworkflow dmn-js dmn-js-properties-panel diagram-js
+npm install react react-dom bpmn-js bpmn-js-properties-panel bpmn-js-spiffworkflow dmn-js dmn-js-properties-panel dmn-moddle diagram-js
 ```
 
 Or add to package.json:
@@ -34,6 +34,7 @@ Or add to package.json:
     "bpmn-js-spiffworkflow": "github:sartography/bpmn-js-spiffworkflow#main",
     "dmn-js": "^17.4.0",
     "dmn-js-properties-panel": "^3.8.3",
+    "dmn-moddle": "^12.3.0",
     "diagram-js": "^15.4.0"
   }
 }
@@ -144,6 +145,7 @@ The main diagram editor component supporting BPMN, DMN, and read-only viewing.
 | `onDataStoresRequested`      | Called when data store list is needed        |
 | `onMessagesRequested`        | Called when message list is needed           |
 | `onDmnFilesRequested`        | Called when DMN file list is needed          |
+| `onDmnReadOnly`              | Called with the source of a DMN file that the editor cannot open or save unchanged; `getXML` then throws |
 | `onJsonSchemaFilesRequested` | Called when JSON schema list is needed       |
 | `onSearchProcessModels`      | Called when searching for call activities    |
 | `onCallActivityOverlayClick` | Called when call activity overlay is clicked |

@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<definitions xmlns="https://www.omg.org/spec/DMN/20230324/MODEL/"
+  id="QualityModel" name="Quality" namespace="urn:quality">
+  <itemDefinition id="ScoreType" name="Score"><typeRef>number</typeRef>
+    <typeConstraint id="validScore"><text>[0..100]</text></typeConstraint></itemDefinition>
+  <decision id="quality" name="Quality score">
+    <decisionTable id="checks" hitPolicy="COLLECT">
+      <input id="sample"><inputExpression id="sampleValue" typeRef="number"><text>1</text></inputExpression></input>
+      <output id="scoreColumn" name="qualityScore" typeRef="number"/>
+      <annotation name="Basis"/>
+      <rule id="checked"><inputEntry id="anySample"><text>-</text></inputEntry>
+        <outputEntry id="scoreValue"><text>62</text></outputEntry>
+        <annotationEntry><text>Reviewed sample</text></annotationEntry></rule>
+    </decisionTable>
+  </decision>
+</definitions>

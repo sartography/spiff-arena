@@ -41,6 +41,13 @@ This policy allows for gathering multiple results.
 A table evaluated as Python supports only these three, and Collect without an aggregation such as Sum or Count.
 Other hit policies, and Collect aggregations, need FEEL (see below). A Python table that uses one is a validation error.
 
+## DMN Versions
+
+Arena edits DMN 1.3, 1.4, 1.5 and 1.6 files and saves each in its own version.
+If the editor cannot keep everything in a file, such as a comment or a newer boxed expression, Arena shows the file read-only.
+It also shows DMN 1.1 and 1.2 files read-only.
+Cut and copy do nothing for a rule or column that has vendor extensions or attributes, because paste would lose them.
+
 ## Choose the Model Language
 
 Arena saves new models with **FEEL**. The language applies to the whole file.
