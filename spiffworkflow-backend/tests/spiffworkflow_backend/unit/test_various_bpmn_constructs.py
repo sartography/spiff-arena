@@ -81,6 +81,28 @@ class TestVariousBpmnConstructs(BaseTest):
         ProcessInstanceRuntime(process_instance).do_engine_steps(save=True)
         assert process_instance.status == ProcessInstanceStatus.complete.value
 
+    def test_loop_deeper_than_1000_tasks_survives_reload(
+        self,
+        app: Flask,
+        client: TestClient,
+        with_db_and_bpmn_file_cleanup: None,
+    ) -> None:
+        # Each pass of the loop adds two levels to the task tree, so the manual task is about 1200 levels deep.
+        process_model = load_test_spec(
+            process_model_id="test_group/deep_loop",
+            process_model_source_directory="deep_loop",
+        )
+        process_instance = self.create_process_instance_from_process_model(process_model)
+        # Raises if a saved task refers to a child task that was not saved
+        with self.app_config_mock(app, "SPIFFWORKFLOW_BACKEND_DEBUG_TASK_CONSISTENCY", True):
+            ProcessInstanceRuntime(process_instance).do_engine_steps(save=True)
+        assert process_instance.status == ProcessInstanceStatus.user_input_required.value
+
+        runtime = ProcessInstanceRuntime(ProcessInstanceModel.query.filter_by(id=process_instance.id).one())
+        assert [t.task_spec.bpmn_id for t in runtime.get_ready_user_tasks()] == ["Wait"]
+        self.complete_next_manual_task(runtime)
+        assert process_instance.status == ProcessInstanceStatus.complete.value
+
     def test_signal_event_subprocess_survives_reload(
         self,
         app: Flask,
