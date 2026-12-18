@@ -104,7 +104,7 @@ Ed requires a separate reviewer approval for the exact caller, decision, DMN rev
 
 When you save, upload or import a DMN file, Arena checks it against the schema for its DMN version and reports the line of a schema error.
 Arena refuses a file that has a DTD, refers to an external resource or contains a DMN `import` element, so it does not support DMN imports.
-Files that are already stored, including files synced through git, are not checked again.
+Arena does not check files when it syncs them through git.
 
 An instance keeps its saved DMN definition, execution profile and result key.
 If you edit a decision in a called process while an instance waits for input, that instance still uses the original decision.

@@ -206,6 +206,7 @@ class SpecFileService(FileSystemService):
             return
         binary_data = cls.get_data(candidate, primary_file_name)
         cls.validate_bpmn_xml(primary_file_name, binary_data)
+        cls.validate_dmn_xml(primary_file_name, binary_data)
         references = cls.get_references_for_file_contents(candidate, primary_file_name, binary_data)
         primary_process_ref = next(
             (ref for ref in references if ref.prop_is_true("is_primary") and ref.prop_is_true("is_executable")), None

@@ -57,7 +57,7 @@ class InvalidFilestorePackageError(ImportError):
 class ProcessModelImportService:
     @staticmethod
     def _validate_files(files: dict[str, bytes], model_dir: str = "") -> None:
-        # Check every file before creating groups or writing any files, so a bad file cannot leave a partial import.
+        # Check file names and DMN files before creating groups or writing any files, so neither can leave a partial import.
         # Use the names that update_file gets: a DMN file can refer to itself by that name.
         for file_name, contents in files.items():
             FileSystemService.assert_valid_file_name(file_name)
@@ -65,7 +65,9 @@ class ProcessModelImportService:
                 SpecFileService.validate_dmn_xml(file_name, contents)
             except ProcessModelFileInvalidError as exception:
                 path = f"{model_dir}/{file_name}" if model_dir else file_name
-                raise ApiError("process_model_file_invalid", str(exception), file_name=path) from exception
+                raise ApiError(
+                    "process_model_file_invalid", f"Invalid process model file {path}: {exception}", file_name=path
+                ) from exception
 
     @classmethod
     def import_filestore_file_update(cls, payload: dict[str, Any], process_group_id: str) -> list[ProcessModelInfo]:

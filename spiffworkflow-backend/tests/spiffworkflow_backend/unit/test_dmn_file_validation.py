@@ -6,6 +6,7 @@ from flask import Flask
 from spiffworkflow_backend.exceptions.api_error import ApiError
 from spiffworkflow_backend.services.process_instance_runtime import ProcessInstanceRuntime
 from spiffworkflow_backend.services.process_model_import_service import ProcessModelImportService
+from spiffworkflow_backend.services.process_model_service import ProcessModelService
 from spiffworkflow_backend.services.spec_file_service import ProcessModelFileInvalidError
 from spiffworkflow_backend.services.spec_file_service import SpecFileService
 from tests.spiffworkflow_backend.helpers.base_test import BaseTest
@@ -76,6 +77,25 @@ def test_package_with_an_unsupported_file_name_writes_nothing() -> None:
     assert rejected.value.error_code == "unknown_extension"
 
 
+@pytest.mark.parametrize(
+    ("method", "fetch", "source"),
+    [
+        ("import_from_github_url", "_fetch_files_from_github", "https://github.com/owner/repo/tree/main/model"),
+        ("import_from_model_alias", "_fetch_files_from_marketplace", "model"),
+    ],
+)
+def test_remote_import_with_an_invalid_decision_writes_nothing(method: str, fetch: str, source: str) -> None:
+    files = {"main.bpmn": BPMN.encode(), "bad.dmn": EDITOR_ATTRIBUTE.encode()}
+    with (
+        patch.object(ProcessModelService, "get_process_group"),
+        patch.object(ProcessModelImportService, fetch, return_value=files),
+        patch.object(ProcessModelService, "add_process_model", side_effect=WritesStartedError),
+    ):
+        with pytest.raises(ApiError, match="bad.dmn: Received error trying to parse dmn xml") as rejected:
+            getattr(ProcessModelImportService, method)(source, "finance")
+    assert rejected.value.file_name == "bad.dmn"
+
+
 class TestDmnFileValidation(BaseTest):
     def test_rejected_save_keeps_the_stored_file(self, app: Flask, with_db_and_bpmn_file_cleanup: None) -> None:
         model = load_test_spec("test_group/feel_dmn", process_model_source_directory="feel_dmn")
@@ -83,6 +103,15 @@ class TestDmnFileValidation(BaseTest):
         with pytest.raises(ProcessModelFileInvalidError, match="line"):
             SpecFileService.update_file(model, "policy.dmn", EDITOR_ATTRIBUTE.encode())
         assert SpecFileService.get_data(model, "policy.dmn") == prior
+
+    def test_stored_file_that_fails_the_check_cannot_become_primary(
+        self, app: Flask, with_db_and_bpmn_file_cleanup: None
+    ) -> None:
+        # Making a file primary saves it again, so check it before the model is changed.
+        model = load_test_spec("test_group/feel_dmn", process_model_source_directory="feel_dmn")
+        SpecFileService.write_file_data_to_system(SpecFileService.full_file_path(model, "policy.dmn"), EDITOR_ATTRIBUTE.encode())
+        with pytest.raises(ProcessModelFileInvalidError, match="dmn xml"):
+            SpecFileService.assert_valid_primary(model, "policy.dmn", None)
 
     def test_stored_file_is_not_checked_again(self, app: Flask, with_db_and_bpmn_file_cleanup: None) -> None:
         # Files saved before this check, or synced through git, keep their references and keep running.
