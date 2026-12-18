@@ -123,7 +123,7 @@ export function declaredLanguages(definitions?: Definitions): Declared[] {
 
 // For the decision table and literal expression editors. They follow the
 // file's language and offer no menu to change it per column or cell.
-export function fileLanguages() {
+export function fileLanguages(...additionalModules: object[]) {
   // Resolve the live definitions on every read. The same viewer can open
   // another decision, and undo can change the model language.
   function languages(parent: Editor) {
@@ -139,12 +139,15 @@ export function fileLanguages() {
   }
 
   return {
+    // Save can run before dmn-js commits a delayed input, even after blur.
+    debounceInput: false,
     additionalModules: [
       {
         expressionLanguages: ['factory', ['_parent', languages]],
         // Replaces dmn-js's per-column and per-cell language menus.
         expressionLanguage: ['value', null],
       },
+      ...additionalModules,
     ],
   };
 }

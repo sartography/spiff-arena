@@ -2,6 +2,7 @@ import {
   SyntheticEvent,
   useCallback,
   useEffect,
+  useLayoutEffect,
   useRef,
   useState,
 } from 'react';
@@ -139,8 +140,7 @@ export default function ProcessModelEditDiagram() {
   const [processModel, setProcessModel] = useState<ProcessModel | null>(null);
   const [diagramHasChanges, setDiagramHasChanges] = useState<boolean>(false);
 
-  const [displaySaveFileMessage, setDisplaySaveFileMessage] =
-    useState<boolean>(false);
+  const [savedFilePath, setSavedFilePath] = useState<string | null>(null);
   const [messageModelWarningType, setMessageModelWarningType] =
     useState<MessageModelWarningType>(null);
   const [missingMessageModelIdentifiers, setMissingMessageModelIdentifiers] =
@@ -246,6 +246,12 @@ export default function ProcessModelEditDiagram() {
   >(null);
 
   const processModelPath = `process-models/${modifiedProcessModelId}`;
+  const filePath = params.file_name
+    ? `/${processModelPath}/files/${params.file_name}`
+    : null;
+  const fileType = searchParams.get('file_type');
+  const fileVisit = useRef(0);
+  const [loadError, setLoadError] = useState<string | null>(null);
 
   const [callers, setCallers] = useState<ProcessReference[]>([]);
 
@@ -289,25 +295,49 @@ export default function ProcessModelEditDiagram() {
     };
   }, []);
 
-  useEffect(() => {
-    const fileResult = (result: any) => {
-      setProcessModelFile(result);
-      setBpmnXmlForDiagramRendering(result.file_contents);
+  // Clear the old diagram before paint. A path alone cannot distinguish
+  // two visits to the same file while the first request is still in flight.
+  useLayoutEffect(() => {
+    const visit = fileVisit.current;
+    setProcessModel(null);
+    setProcessModelFile(null);
+    setBpmnXmlForDiagramRendering(null);
+    setDiagramHasChanges(false);
+    setLoadError(null);
+    // Creating a file navigates to it. Keep that confirmation on the new page.
+    setSavedFilePath((saved) => (saved === filePath ? saved : null));
+
+    const failed = (error: { message?: string }) => {
+      if (visit === fileVisit.current) {
+        setLoadError(error?.message ?? '');
+      }
     };
     HttpService.makeCallToBackend({
       path: `/${processModelPath}?include_file_references=true`,
-      successCallback: (result: any) => {
-        setProcessModel(result);
+      successCallback: (result: ProcessModel) => {
+        if (visit === fileVisit.current) {
+          setProcessModel(result);
+        }
       },
+      failureCallback: failed,
     });
-
-    if (params.file_name) {
+    if (filePath) {
       HttpService.makeCallToBackend({
-        path: `/${processModelPath}/files/${params.file_name}`,
-        successCallback: fileResult,
+        path: filePath,
+        successCallback: (file: ProcessFile) => {
+          if (visit !== fileVisit.current) {
+            return;
+          }
+          setProcessModelFile(file);
+          setBpmnXmlForDiagramRendering(file.file_contents ?? null);
+        },
+        failureCallback: failed,
       });
     }
-  }, [processModelPath, params.file_name]);
+    return () => {
+      fileVisit.current += 1;
+    };
+  }, [processModelPath, filePath, fileType]);
 
   useEffect(() => {
     const bpmnProcessIds = processModelFile?.bpmn_process_ids;
@@ -450,33 +480,31 @@ export default function ProcessModelEditDiagram() {
   };
 
   const navigateToProcessModelFile = (file: ProcessFile) => {
-    setDisplaySaveFileMessage(true);
     if (file.file_contents_hash) {
       setProcessModelFile(file);
     }
     if (!params.file_name) {
-      const fileNameWithExtension = `${newFileName}.${searchParams.get(
-        'file_type',
-      )}`;
-      navigate(
-        `/process-models/${modifiedProcessModelId}/files/${fileNameWithExtension}`,
-      );
+      const fileNameWithExtension = `${newFileName}.${fileType}`;
+      const createdPath = `/${processModelPath}/files/${fileNameWithExtension}`;
+      setSavedFilePath(createdPath);
+      navigate(createdPath);
     } else {
+      setSavedFilePath(filePath);
       getProcessModelSpecs();
     }
   };
 
   const saveDiagram = (bpmnXML: any, fileName = params.file_name) => {
-    setDisplaySaveFileMessage(false);
+    setSavedFilePath(null);
     removeError();
     setBpmnXmlForDiagramRendering(bpmnXML);
 
-    let url = `/process-models/${modifiedProcessModelId}/files`;
+    let url = `/${processModelPath}/files`;
     let httpMethod = 'PUT';
     let fileNameWithExtension = fileName;
 
     if (newFileName) {
-      fileNameWithExtension = `${newFileName}.${searchParams.get('file_type')}`;
+      fileNameWithExtension = `${newFileName}.${fileType}`;
       httpMethod = 'POST';
     } else {
       url += `/${fileNameWithExtension}`;
@@ -494,10 +522,19 @@ export default function ProcessModelEditDiagram() {
     formData.append('file', bpmnFile);
     formData.append('fileName', bpmnFile.name);
 
+    const visit = fileVisit.current;
     HttpService.makeCallToBackend({
       path: url,
-      successCallback: navigateToProcessModelFile,
-      failureCallback: addError,
+      successCallback: (file: ProcessFile) => {
+        if (visit === fileVisit.current) {
+          navigateToProcessModelFile(file);
+        }
+      },
+      failureCallback: (error: unknown) => {
+        if (visit === fileVisit.current) {
+          addError(error);
+        }
+      },
       httpMethod,
       postBody: formData,
     });
@@ -1282,11 +1319,11 @@ export default function ProcessModelEditDiagram() {
   };
 
   const saveFileMessage = () => {
-    if (displaySaveFileMessage) {
+    if (savedFilePath && savedFilePath === filePath) {
       return (
         <Notification
           title={t('file_saved_title')}
-          onClose={() => setDisplaySaveFileMessage(false)}
+          onClose={() => setSavedFilePath(null)}
           hideCloseButton
           timeout={3000}
         >
@@ -1373,6 +1410,18 @@ export default function ProcessModelEditDiagram() {
       </>
     );
   };
+
+  if (loadError !== null) {
+    return (
+      <Notification
+        title={t('failed_to_load_diagram')}
+        type="error"
+        hideCloseButton
+      >
+        {loadError}
+      </Notification>
+    );
+  }
 
   // if a file name is not given then this is a new model and the ReactDiagramEditor component will handle it
   if ((bpmnXmlForDiagramRendering || !params.file_name) && processModel) {

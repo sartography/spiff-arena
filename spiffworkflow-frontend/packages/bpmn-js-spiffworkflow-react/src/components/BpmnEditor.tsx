@@ -656,12 +656,7 @@ const BpmnEditor = forwardRef<BpmnEditorRef, BpmnEditorInternalProps>(
       } else if (diagramType === 'dmn') {
         diagramModeler = new DmnModeler({
           moddleExtensions: dmnModdle,
-          decisionTable: {
-            additionalModules: [
-              ...fileLanguages().additionalModules,
-              KeepVendorContentModule,
-            ],
-          },
+          decisionTable: fileLanguages(KeepVendorContentModule),
           literalExpression: fileLanguages(),
           container: `#${canvasId}`,
           drd: {
