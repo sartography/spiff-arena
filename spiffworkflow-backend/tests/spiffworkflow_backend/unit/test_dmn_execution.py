@@ -13,15 +13,18 @@ from starlette.testclient import TestClient
 from spiffworkflow_backend.exceptions.api_error import ApiError
 from spiffworkflow_backend.exceptions.api_error import handle_exception
 from spiffworkflow_backend.models.db import db
+from spiffworkflow_backend.models.process_instance_event import ProcessInstanceEventModel
 from spiffworkflow_backend.models.process_instance_event import ProcessInstanceEventType
 from spiffworkflow_backend.models.process_model import ProcessModelInfo
 from spiffworkflow_backend.models.task import TaskModel
+from spiffworkflow_backend.models.user import UserModel
 from spiffworkflow_backend.services.bpmn_process_service import BpmnProcessService
 from spiffworkflow_backend.services.dmn import DecisionError
 from spiffworkflow_backend.services.dmn_trace import decision_trace
 from spiffworkflow_backend.services.dmn_trace import trace_key
 from spiffworkflow_backend.services.process_instance_event_service import ProcessInstanceEventService
 from spiffworkflow_backend.services.process_instance_runtime import ProcessInstanceRuntime
+from spiffworkflow_backend.services.process_instance_service import ProcessInstanceService
 from spiffworkflow_backend.services.process_model_import_service import ProcessModelImportService
 from spiffworkflow_backend.services.spec_file_service import ProcessModelFileInvalidError
 from spiffworkflow_backend.services.spec_file_service import SpecFileService
@@ -173,6 +176,22 @@ def test_trace_is_optional_and_cache_failure_does_not_leak(
         assert "cacheCanary" not in caplog.text
 
 
+def test_trace_keys_separate_installations_with_identical_events(app: Flask, monkeypatch: pytest.MonkeyPatch) -> None:
+    event = ProcessInstanceEventModel(id=3, process_instance_id=9, task_guid="same-task")
+    monkeypatch.setitem(app.config, "SPIFFWORKFLOW_BACKEND_DMN_TRACE_NAMESPACE", None)
+    monkeypatch.setitem(app.config, "SPIFFWORKFLOW_BACKEND_URL", "https://one.example.org")
+    original = trace_key(event)
+    monkeypatch.setitem(app.config, "SPIFFWORKFLOW_BACKEND_URL", "https://two.example.org")
+    assert trace_key(event) != original
+    monkeypatch.setitem(app.config, "SPIFFWORKFLOW_BACKEND_DMN_TRACE_NAMESPACE", "staging")
+    staging = trace_key(event)
+    monkeypatch.setitem(app.config, "SPIFFWORKFLOW_BACKEND_DMN_TRACE_NAMESPACE", "production")
+    assert trace_key(event) != staging
+    monkeypatch.setitem(app.config, "SPIFFWORKFLOW_BACKEND_DMN_TRACE_NAMESPACE", "staging")
+    monkeypatch.setitem(app.config, "SPIFFWORKFLOW_BACKEND_URL", "https://worker.example.org")
+    assert trace_key(event) == staging
+
+
 class TestDecisionEvents(BaseTest):
     def test_cancelled_instance_keeps_its_saved_result(
         self, app: Flask, with_db_and_bpmn_file_cleanup: None, monkeypatch: pytest.MonkeyPatch
@@ -211,6 +230,41 @@ class TestDecisionEvents(BaseTest):
         self.complete_next_manual_task(next_run)
         assert next_run.get_data()["score"] == 2
         assert task.get_data()["score"] == [6]
+
+    def test_model_show_reports_only_the_invalid_file(
+        self, app: Flask, client: TestClient, with_db_and_bpmn_file_cleanup: None, with_super_admin_user: UserModel
+    ) -> None:
+        model = load_test_spec("test_group/feel_dmn", process_model_source_directory="feel_dmn")
+        # An older editor saved this file before import validation was enabled.
+        SpecFileService.write_file_data_to_system(SpecFileService.full_file_path(model, "policy.dmn"), INVALID.encode())
+        response = client.get(
+            f"/v1.0/process-models/{model.modified_process_model_identifier()}",
+            params={"include_file_references": "true"},
+            headers=self.logged_in_headers(with_super_admin_user),
+        )
+        assert response.status_code == 200
+        refs = {file["name"]: file["references"] for file in response.json()["files"]}
+        assert refs["policy.dmn"][0]["identifier"] == "ERROR: ProcessModelFileInvalidError"
+        assert "ruleCanary" not in response.text
+        assert refs["policy.bpmn"][0]["identifier"] == "main"
+
+    @pytest.mark.parametrize("ttl", [0, 10])
+    def test_transient_decision_keeps_its_error_without_storing_an_event(
+        self, app: Flask, with_db_and_bpmn_file_cleanup: None, monkeypatch: pytest.MonkeyPatch, ttl: int
+    ) -> None:
+        model = load_test_spec("test_group/feel_dmn", process_model_source_directory="feel_dmn")
+        SpecFileService.update_file(model, "policy.bpmn", CALLER[2])
+        monkeypatch.setitem(app.extensions, "dmn_cancelled", lambda _: True)
+        monkeypatch.setitem(app.config, "SPIFFWORKFLOW_BACKEND_DMN_TRACE_TTL_SECONDS", ttl)
+        monkeypatch.setitem(app.config, "SPIFFWORKFLOW_BACKEND_CELERY_RESULT_BACKEND", "redis://test")
+        with patch("spiffworkflow_backend.services.dmn_trace.redis.Redis.from_url") as connect:
+            with pytest.raises(WorkflowExecutionServiceError) as failure:
+                ProcessInstanceService.create_and_run_process_instance(model, persistence_level="none")
+            assert isinstance(failure.value.__cause__, DecisionError)
+            assert failure.value.__cause__.frames
+            connect.assert_not_called()
+        db.session.flush()
+        assert not ProcessInstanceEventModel.query.filter_by(task_guid=str(failure.value.task.id)).first()
 
     def test_rejected_update_preserves_prior_file(self, app: Flask, with_db_and_bpmn_file_cleanup: None) -> None:
         model = load_test_spec("test_group/feel_dmn", process_model_source_directory="feel_dmn")

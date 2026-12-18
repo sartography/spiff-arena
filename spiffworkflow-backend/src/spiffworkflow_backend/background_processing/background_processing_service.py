@@ -31,6 +31,7 @@ from spiffworkflow_backend.services.process_instance_service import ProcessInsta
 from spiffworkflow_backend.services.process_model_schedule_service import ProcessModelScheduleService
 from spiffworkflow_backend.services.process_model_service import ProcessModelService
 from spiffworkflow_backend.services.user_service import UserService
+from spiffworkflow_backend.services.workflow_spec_service import InvalidDecisionModelError
 
 # A process instance whose lock goes stale this many times within the window is put into error.
 MAX_STALE_LOCK_STRIKES = 3
@@ -106,7 +107,22 @@ class BackgroundProcessingService:
             try:
                 if not cls._claim_scheduled_run(schedule_id, identifier, due_at, expression, next_run_at, now):
                     continue
-                process_instance = cls._start_scheduled_process_model_run(identifier, due_at)
+                try:
+                    process_instance = cls._start_scheduled_process_model_run(identifier, due_at)
+                except InvalidDecisionModelError as error:
+                    # No instance exists for the not-started poll. Give back only our own claim,
+                    # leaving any intervening timer edit, move or later claim intact.
+                    db.session.rollback()
+                    ProcessModelScheduleModel.query.filter_by(
+                        id=schedule_id,
+                        process_model_identifier=identifier,
+                        bpmn_timer_expression=expression,
+                        next_run_at_in_seconds=next_run_at,
+                        updated_at_in_seconds=now,
+                    ).update({"next_run_at_in_seconds": due_at}, synchronize_session=False)
+                    db.session.commit()
+                    current_app.logger.warning("Cannot start scheduled model '%s'. %s", identifier, error)
+                    continue
                 db.session.flush()
                 # Read before the commit expires the instance, which could then be deleted before it is queued.
                 process_instance_id = process_instance.id if process_instance is not None else None

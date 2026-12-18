@@ -34,8 +34,10 @@ from spiffworkflow_backend.services.process_model_schedule_service import Proces
 from spiffworkflow_backend.services.process_model_schedule_service import ProcessModelScheduleService
 from spiffworkflow_backend.services.process_model_service import ProcessModelService
 from spiffworkflow_backend.services.spec_file_service import SpecFileService
+from spiffworkflow_backend.services.workflow_spec_service import InvalidDecisionModelError
 from tests.spiffworkflow_backend.helpers.base_test import BaseTest
 from tests.spiffworkflow_backend.helpers.test_data import load_test_spec
+from tests.spiffworkflow_backend.unit.test_feel_dmn import policy_dmn
 
 HOUR = 3600
 # The fixture's timer; runs fall on the hour.
@@ -130,6 +132,46 @@ class TestProcessModelSchedules(BaseTest):
             assert len(self._instances(process_model)) == expected_instances
         next_run_at = self._schedule(process_model).next_run_at_in_seconds
         assert next_run_at is not None and next_run_at > round(time.time())
+
+    def test_invalid_stored_decision_keeps_the_run_due_until_repaired(
+        self, app: Flask, with_db_and_bpmn_file_cleanup: None, frozen_clock: None
+    ) -> None:
+        model = self._load_cycle_model()
+        other = self._load_second_model()
+        self._make_due(model, NOW - 2)
+        self._make_due(other, NOW - 1)
+        legacy = policy_dmn().replace("<definitions ", '<definitions editorAttribute="old" ')
+        SpecFileService.write_file_data_to_system(SpecFileService.full_file_path(model, "legacy.dmn"), legacy.encode())
+
+        BackgroundProcessingService.do_start_scheduled_process_model_runs()
+
+        assert not self._instances(model)
+        assert self._schedule(model).next_run_at_in_seconds == NOW - 2
+        assert len(self._instances(other)) == 1
+
+        SpecFileService.update_file(model, "legacy.dmn", policy_dmn().encode())
+        BackgroundProcessingService.do_start_scheduled_process_model_runs()
+        BackgroundProcessingService.do_start_scheduled_process_model_runs()
+        assert len(self._instances(model)) == 1
+        assert self._schedule(model).next_run_at_in_seconds == NEXT_HOUR
+
+    def test_failed_decision_validation_does_not_undo_a_later_claim(
+        self, app: Flask, with_db_and_bpmn_file_cleanup: None, frozen_clock: None
+    ) -> None:
+        model = self._load_cycle_model()
+        self._make_due(model)
+
+        def later_claim(identifier: str, due_at: int | None) -> None:
+            schedule = self._schedule(identifier)
+            schedule.next_run_at_in_seconds = NEXT_HOUR + HOUR
+            db.session.commit()
+            raise InvalidDecisionModelError("process_instance_validation_error", "Invalid DMN document.")
+
+        with patch.object(BackgroundProcessingService, "_start_scheduled_process_model_run", side_effect=later_claim):
+            BackgroundProcessingService.do_start_scheduled_process_model_runs()
+
+        assert self._schedule(model).next_run_at_in_seconds == NEXT_HOUR + HOUR
+        assert not self._instances(model)
 
     def test_a_started_run_is_queued_for_celery_and_a_skipped_one_is_not(
         self, app: Flask, with_db_and_bpmn_file_cleanup: None

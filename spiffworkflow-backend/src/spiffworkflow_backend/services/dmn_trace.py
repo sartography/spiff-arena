@@ -1,6 +1,7 @@
 """Short-lived, source-free DMN diagnostics for operators."""
 
 import json
+from hashlib import sha256
 
 import redis
 from flask import current_app
@@ -10,7 +11,11 @@ from spiffworkflow_backend.models.process_instance_event import ProcessInstanceE
 
 
 def trace_key(event: ProcessInstanceEventModel) -> str:
-    return f"dmn:trace:{event.process_instance_id}:{event.task_guid}:{event.id}"
+    namespace = (
+        current_app.config.get("SPIFFWORKFLOW_BACKEND_DMN_TRACE_NAMESPACE") or current_app.config["SPIFFWORKFLOW_BACKEND_URL"]
+    )
+    installation = sha256(namespace.encode()).hexdigest()
+    return f"dmn:trace:{installation}:{event.process_instance_id}:{event.task_guid}:{event.id}"
 
 
 def decision_trace(event: ProcessInstanceEventModel, frames: list[str] | None = None) -> list[str]:

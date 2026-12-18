@@ -23,6 +23,10 @@ from spiffworkflow_backend.services.spec_file_service import SpecFileService
 IdToBpmnProcessSpecMapping = NewType("IdToBpmnProcessSpecMapping", dict[str, BpmnProcessSpec])
 
 
+class InvalidDecisionModelError(ApiError):
+    """A DMN definition failed validation before a process instance could start."""
+
+
 class WorkflowSpecService:
     @classmethod
     def get_spec(
@@ -77,7 +81,7 @@ class WorkflowSpecService:
             # returns a dict of {process_id: bpmn_process_spec}, otherwise known as an IdToBpmnProcessSpecMapping
             subprocesses = parser.get_subprocess_specs(process_id)
         except DecisionValidationError as exc:
-            raise ApiError("process_instance_validation_error", exc.args[0], file_name=exc.file_name) from None
+            raise InvalidDecisionModelError("process_instance_validation_error", exc.args[0], file_name=exc.file_name) from None
         except ValidationException as ve:
             raise ApiError(
                 error_code="process_instance_validation_error",

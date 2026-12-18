@@ -45,6 +45,9 @@ class ProcessInstanceEventService:
         if task_guid:
             process_instance_event.task_guid = task_guid
 
+        # A transient run has no instance ID for an event, error details or a retained trace.
+        if process_instance.persistence_level == "none":
+            add_to_db_session = False
         if add_to_db_session:
             db.session.add(process_instance_event)
 
