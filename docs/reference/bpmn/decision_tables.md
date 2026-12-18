@@ -151,9 +151,9 @@ Arena stores no detailed DMN trace by default.
 To enable short-lived operator traces, configure a Redis result backend with
 `SPIFFWORKFLOW_BACKEND_CELERY_RESULT_BACKEND` and set `SPIFFWORKFLOW_BACKEND_DMN_TRACE_TTL_SECONDS`
 to a positive number of seconds on the API, scheduler and workers.
-Arena uses `SPIFFWORKFLOW_BACKEND_URL` as the trace namespace by default.
-If installations share Redis, give each installation a unique `SPIFFWORKFLOW_BACKEND_DMN_TRACE_NAMESPACE`.
-Use the same value on its API, scheduler and workers, including when their backend URLs differ.
+Set `SPIFFWORKFLOW_BACKEND_DMN_TRACE_NAMESPACE` to a unique name for each installation.
+Use the same name on its API, scheduler and workers. Choose a new name when you clone an installation.
+If the name is missing or blank, Arena does not store or retrieve traces.
 A run with `persistence_level="none"` returns the decision error without saving an event or trace.
 
 Grant the operator [DMN trace access](../permission_url.md#dmn-traces) for the required model.

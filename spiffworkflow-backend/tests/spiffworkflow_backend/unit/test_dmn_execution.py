@@ -164,6 +164,7 @@ def test_trace_is_optional_and_cache_failure_does_not_leak(
     app: Flask, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
 ) -> None:
     monkeypatch.setitem(app.config, "SPIFFWORKFLOW_BACKEND_CELERY_RESULT_BACKEND", "redis://test")
+    monkeypatch.setitem(app.config, "SPIFFWORKFLOW_BACKEND_DMN_TRACE_NAMESPACE", "arena")
     monkeypatch.setitem(app.config, "SPIFFWORKFLOW_BACKEND_DMN_TRACE_TTL_SECONDS", 0)
     with patch("spiffworkflow_backend.services.dmn_trace.redis.Redis.from_url") as connect:
         event = Mock()
@@ -173,23 +174,40 @@ def test_trace_is_optional_and_cache_failure_does_not_leak(
         connect.side_effect = redis.ConnectionError("cacheCanary")
         assert decision_trace(event, ["redacted"]) == []
         assert decision_trace(event) == []
+        assert connect.call_count == 2
         assert "cacheCanary" not in caplog.text
+
+
+@pytest.mark.parametrize("namespace", [None, "", "  "])
+def test_trace_storage_requires_an_installation_namespace(
+    app: Flask, monkeypatch: pytest.MonkeyPatch, namespace: str | None
+) -> None:
+    monkeypatch.setitem(app.config, "SPIFFWORKFLOW_BACKEND_CELERY_RESULT_BACKEND", "redis://test")
+    monkeypatch.setitem(app.config, "SPIFFWORKFLOW_BACKEND_DMN_TRACE_TTL_SECONDS", 10)
+    monkeypatch.setitem(app.config, "SPIFFWORKFLOW_BACKEND_DMN_TRACE_NAMESPACE", namespace)
+    event = ProcessInstanceEventModel(id=3, process_instance_id=9, task_guid="same-task")
+    with patch("spiffworkflow_backend.services.dmn_trace.redis.Redis.from_url") as connect:
+        assert decision_trace(event, ["redacted"]) == []
+        assert decision_trace(event) == []
+        connect.assert_not_called()
 
 
 def test_trace_keys_separate_installations_with_identical_events(app: Flask, monkeypatch: pytest.MonkeyPatch) -> None:
     event = ProcessInstanceEventModel(id=3, process_instance_id=9, task_guid="same-task")
-    monkeypatch.setitem(app.config, "SPIFFWORKFLOW_BACKEND_DMN_TRACE_NAMESPACE", None)
-    monkeypatch.setitem(app.config, "SPIFFWORKFLOW_BACKEND_URL", "https://one.example.org")
-    original = trace_key(event)
-    monkeypatch.setitem(app.config, "SPIFFWORKFLOW_BACKEND_URL", "https://two.example.org")
-    assert trace_key(event) != original
-    monkeypatch.setitem(app.config, "SPIFFWORKFLOW_BACKEND_DMN_TRACE_NAMESPACE", "staging")
-    staging = trace_key(event)
-    monkeypatch.setitem(app.config, "SPIFFWORKFLOW_BACKEND_DMN_TRACE_NAMESPACE", "production")
-    assert trace_key(event) != staging
-    monkeypatch.setitem(app.config, "SPIFFWORKFLOW_BACKEND_DMN_TRACE_NAMESPACE", "staging")
-    monkeypatch.setitem(app.config, "SPIFFWORKFLOW_BACKEND_URL", "https://worker.example.org")
-    assert trace_key(event) == staging
+    monkeypatch.setitem(app.config, "SPIFFWORKFLOW_BACKEND_CELERY_RESULT_BACKEND", "redis://test")
+    monkeypatch.setitem(app.config, "SPIFFWORKFLOW_BACKEND_DMN_TRACE_TTL_SECONDS", 10)
+    with patch("spiffworkflow_backend.services.dmn_trace.redis.Redis.from_url") as connect:
+        cache = connect.return_value.__enter__.return_value
+        monkeypatch.setitem(app.config, "SPIFFWORKFLOW_BACKEND_DMN_TRACE_NAMESPACE", "staging")
+        decision_trace(event, ["redacted"])
+        staging = cache.set.call_args.args[0]
+        monkeypatch.setitem(app.config, "SPIFFWORKFLOW_BACKEND_DMN_TRACE_NAMESPACE", "production")
+        decision_trace(event)
+        assert cache.get.call_args.args[0] != staging
+        monkeypatch.setitem(app.config, "SPIFFWORKFLOW_BACKEND_DMN_TRACE_NAMESPACE", "staging")
+        monkeypatch.setitem(app.config, "SPIFFWORKFLOW_BACKEND_URL", "https://worker.example.org")
+        decision_trace(event)
+        cache.get.assert_called_with(staging)
 
 
 class TestDecisionEvents(BaseTest):
@@ -257,6 +275,7 @@ class TestDecisionEvents(BaseTest):
         monkeypatch.setitem(app.extensions, "dmn_cancelled", lambda _: True)
         monkeypatch.setitem(app.config, "SPIFFWORKFLOW_BACKEND_DMN_TRACE_TTL_SECONDS", ttl)
         monkeypatch.setitem(app.config, "SPIFFWORKFLOW_BACKEND_CELERY_RESULT_BACKEND", "redis://test")
+        monkeypatch.setitem(app.config, "SPIFFWORKFLOW_BACKEND_DMN_TRACE_NAMESPACE", "arena")
         with patch("spiffworkflow_backend.services.dmn_trace.redis.Redis.from_url") as connect:
             with pytest.raises(WorkflowExecutionServiceError) as failure:
                 ProcessInstanceService.create_and_run_process_instance(model, persistence_level="none")
@@ -289,6 +308,7 @@ class TestDecisionEvents(BaseTest):
         error = failed_decision(True)
         monkeypatch.setitem(app.config, "SPIFFWORKFLOW_BACKEND_DMN_TRACE_TTL_SECONDS", 10)
         monkeypatch.setitem(app.config, "SPIFFWORKFLOW_BACKEND_CELERY_RESULT_BACKEND", "redis://test")
+        monkeypatch.setitem(app.config, "SPIFFWORKFLOW_BACKEND_DMN_TRACE_NAMESPACE", "arena")
         with patch("spiffworkflow_backend.services.dmn_trace.redis.Redis.from_url") as connect:
             cache = connect.return_value.__enter__.return_value
             # Retries can share a task and timestamp. Each failure owns its own trace.
@@ -305,7 +325,7 @@ class TestDecisionEvents(BaseTest):
             first, second = cache.set.call_args_list
             key, frames = second.args
             assert first.args[0] != key
-            assert key == trace_key(event)
+            assert key == trace_key(event, "arena")
             assert cache.set.call_args.kwargs == {"ex": 10}
             cache.get.return_value = frames.encode()
             url = f"/v1.0/event-error-details/{model.modified_process_model_identifier()}/{instance.id}/{event.id}"
