@@ -15,6 +15,7 @@ import {
 } from '../../packages/bpmn-js-spiffworkflow-react/src';
 import type { DiagramNavigationItem } from '../../packages/bpmn-js-spiffworkflow-react/src';
 
+import { downloadFile } from '../helpers/downloadFile';
 import { modifyProcessIdentifierForPathParam } from '../helpers';
 import { useUriListForPermissions } from '../hooks/UriListForPermissions';
 import {
@@ -205,25 +206,12 @@ export default function ReactDiagramEditor({
   const downloadXmlFile = async (mode: 'checked' | 'recovery') => {
     const xml = dmnReadOnly ?? (await serializeDiagram(mode));
     if (xml) {
-      const element = document.createElement('a');
-      const file = new Blob([xml], {
-        type: 'application/xml',
-      });
       const name = fileName || `${modifiedProcessModelId}.${diagramType}`;
-      const objectUrl = URL.createObjectURL(file);
-      element.href = objectUrl;
-      element.download =
+      const downloadName =
         mode === 'recovery'
           ? `${name.replace(/\.bpmn$/i, '')}.recovery.xml`
           : name;
-      document.body.appendChild(element);
-      element.click();
-
-      // Clean up: revoke URL and remove element after download starts
-      setTimeout(() => {
-        URL.revokeObjectURL(objectUrl);
-        document.body.removeChild(element);
-      }, 100);
+      downloadFile(new File([xml], downloadName, { type: 'application/xml' }));
     }
   };
 

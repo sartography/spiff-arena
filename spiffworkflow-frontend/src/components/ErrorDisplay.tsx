@@ -1,6 +1,7 @@
 import React, { SyntheticEvent } from 'react';
-import { Alert, AlertTitle } from '@mui/material';
+import { Alert, AlertTitle, Button } from '@mui/material';
 import { useTranslation } from 'react-i18next';
+import { downloadFile } from '../helpers/downloadFile';
 import useAPIError from '../hooks/UseApiError';
 import {
   ErrorForDisplay,
@@ -163,6 +164,7 @@ export function ErrorDisplayStateless({
 }) {
   const { t } = useTranslation();
   const title = t('error');
+  const { recoveryFile } = errorObject;
   const hideCloseButton = !onClose;
 
   return (
@@ -179,6 +181,11 @@ export function ErrorDisplayStateless({
     >
       <AlertTitle>{title}</AlertTitle>
       {childrenForErrorObject(errorObject, t)}
+      {recoveryFile instanceof File && (
+        <Button onClick={() => downloadFile(recoveryFile)}>
+          {t('diagram_download_recovery')}
+        </Button>
+      )}
     </Alert>
   );
 }

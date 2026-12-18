@@ -76,6 +76,7 @@ import {
   unModifyProcessIdentifierForPathParam,
 } from '../helpers';
 import {
+  ErrorForDisplay,
   PermissionsToCheck,
   ProcessFile,
   ProcessModel,
@@ -225,12 +226,11 @@ export default function ProcessModelEditDiagram() {
   // CRITICAL: params.process_model_id is ALREADY colon-separated from URL!
   const modifiedProcessModelId = params.process_model_id || '';
 
+  const modelId = unModifyProcessIdentifierForPathParam(modifiedProcessModelId);
   const { onLaunchMessageEditor, onMessagesRequested } =
     useDiagramMessageEditor({
       diagramKey: `${modifiedProcessModelId}/${params.file_name || ''}`,
-      sourceLocation: unModifyProcessIdentifierForPathParam(
-        modifiedProcessModelId,
-      ),
+      sourceLocation: modelId,
       messagesHref,
       messageListPath: `/message-models/${modifiedProcessModelId}`,
       canAccessMessages: ability.can('GET', targetUris.messageModelListPath),
@@ -299,6 +299,7 @@ export default function ProcessModelEditDiagram() {
   // two visits to the same file while the first request is still in flight.
   useLayoutEffect(() => {
     const visit = fileVisit.current;
+    setCallers([]);
     setProcessModel(null);
     setProcessModelFile(null);
     setBpmnXmlForDiagramRendering(null);
@@ -342,9 +343,14 @@ export default function ProcessModelEditDiagram() {
   useEffect(() => {
     const bpmnProcessIds = processModelFile?.bpmn_process_ids;
     if (processModel !== null && bpmnProcessIds) {
+      const visit = fileVisit.current;
       HttpService.makeCallToBackend({
         path: `/processes/callers/${bpmnProcessIds.join(',')}`,
-        successCallback: setCallers,
+        successCallback: (references: ProcessReference[]) => {
+          if (visit === fileVisit.current) {
+            setCallers(references);
+          }
+        },
       });
     }
     if (processModel && processModelFile) {
@@ -391,28 +397,37 @@ export default function ProcessModelEditDiagram() {
   }, [processModelFile, updateTop]);
 
   useEffect(() => {
-    const fileName = params.file_name || '';
-    const isCurrentFileDmn =
-      searchParams.get('file_type') === 'dmn' || fileName.endsWith('.dmn');
-    if (
-      !bpmnXmlForDiagramRendering ||
-      isCurrentFileDmn ||
-      !ability.can('GET', targetUris.messageModelListPath)
-    ) {
+    const clearMessages = () => {
       setMessageModelWarningType(null);
       setMissingMessageModelIdentifiers([]);
+      setMessageModelsForSync([]);
+    };
+    // The route can change before the previous XML clears.
+    if (
+      !bpmnXmlForDiagramRendering ||
+      processModelFile?.process_model_id !== modelId ||
+      processModelFile?.name !== params.file_name ||
+      params.file_name?.endsWith('.dmn') ||
+      fileType === 'dmn' ||
+      !ability.can('GET', targetUris.messageModelListPath)
+    ) {
+      clearMessages();
       return;
     }
 
+    let active = true;
     HttpService.makeCallToBackend({
       path: `/message-models/${modifiedProcessModelId}`,
       successCallback: (result: {
         messages: MessageModelResponseForSync[];
       }) => {
+        if (!active) {
+          return;
+        }
         setMessageModelsForSync(result.messages || []);
         const syncStatus = getBpmnMessageSyncStatus(
           bpmnXmlForDiagramRendering,
-          unModifyProcessIdentifierForPathParam(modifiedProcessModelId),
+          modelId,
           result.messages || [],
         );
         if (syncStatus.hasMissingMessageModel) {
@@ -429,17 +444,23 @@ export default function ProcessModelEditDiagram() {
         }
       },
       failureCallback: () => {
-        setMessageModelsForSync([]);
-        setMissingMessageModelIdentifiers([]);
-        setMessageModelWarningType(null);
+        if (active) {
+          clearMessages();
+        }
       },
     });
+    return () => {
+      active = false;
+    };
   }, [
     ability,
     bpmnXmlForDiagramRendering,
     modifiedProcessModelId,
     params.file_name,
-    searchParams,
+    modelId,
+    processModelFile?.process_model_id,
+    processModelFile?.name,
+    fileType,
     targetUris.messageModelListPath,
   ]);
 
@@ -467,14 +488,15 @@ export default function ProcessModelEditDiagram() {
     setProcessModelFileInvalidText('');
   };
 
-  const getProcessModelSpecs = () => {
-    const httpMethod = 'GET';
-    const path = `/process-models/${modifiedProcessModelId}/validate`;
-
+  const getProcessModelSpecs = (savedName: string) => {
     HttpService.makeCallToBackend({
-      path,
-      httpMethod,
-      failureCallback: addError,
+      path: `/${processModelPath}/validate`,
+      failureCallback: (error: ErrorForDisplay) =>
+        addError({
+          ...error,
+          message: error.message,
+          file_name: error.file_name || savedName,
+        }),
       successCallback: (_result: any) => {},
     });
   };
@@ -490,7 +512,6 @@ export default function ProcessModelEditDiagram() {
       navigate(createdPath);
     } else {
       setSavedFilePath(filePath);
-      getProcessModelSpecs();
     }
   };
 
@@ -523,17 +544,29 @@ export default function ProcessModelEditDiagram() {
     formData.append('fileName', bpmnFile.name);
 
     const visit = fileVisit.current;
+    const savedName = `${modelId}/${bpmnFile.name}`;
     HttpService.makeCallToBackend({
       path: url,
       successCallback: (file: ProcessFile) => {
         if (visit === fileVisit.current) {
           navigateToProcessModelFile(file);
         }
-      },
-      failureCallback: (error: unknown) => {
-        if (visit === fileVisit.current) {
-          addError(error);
+        if (filePath) {
+          getProcessModelSpecs(savedName);
         }
+      },
+      failureCallback: (error: ErrorForDisplay) => {
+        // A rejected upload belongs to its original file even after navigation.
+        addError({
+          ...error,
+          message: error.message,
+          file_name: savedName,
+          recoveryFile:
+            error.error_code !== 'process_model_cache_refresh_failed' &&
+            ability.can('GET', targetUris.processModelFileShowPath)
+              ? bpmnFile
+              : undefined,
+        });
       },
       httpMethod,
       postBody: formData,

@@ -395,6 +395,7 @@ export type HotCrumbItem = HotCrumbItemArray | HotCrumbItemObject;
 
 export interface ErrorForDisplay {
   message: string;
+  recoveryFile?: File;
 
   error_code?: string;
   error_line?: string;
