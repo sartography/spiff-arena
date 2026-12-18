@@ -225,7 +225,7 @@ class SpecFileService(FileSystemService):
     @classmethod
     def validate_dmn_xml(cls, file_name: str, binary_data: bytes) -> None:
         """Check a DMN file before it is written: the schema for its DMN version, and no DTD or external resource."""
-        if FileSystemService.file_type(file_name).value == FileType.dmn.value:
+        if FileSystemService.get_extension(file_name) == FileType.dmn.value:
             try:
                 MyCustomParser().add_dmn_str(binary_data, filename=file_name)
             except Exception as exception:

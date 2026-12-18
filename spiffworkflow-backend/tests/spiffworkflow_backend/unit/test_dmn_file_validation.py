@@ -11,7 +11,10 @@ from spiffworkflow_backend.services.spec_file_service import SpecFileService
 from tests.spiffworkflow_backend.helpers.base_test import BaseTest
 from tests.spiffworkflow_backend.helpers.test_data import load_test_spec
 from tests.spiffworkflow_backend.unit.test_feel_dmn import policy_dmn
+from tests.spiffworkflow_backend.unit.test_feel_dmn import process_bpmn
+from tests.spiffworkflow_backend.unit.test_feel_dmn import rule_task
 
+BPMN = process_bpmn(("rule", rule_task("rule"))).decode()
 EDITOR_ATTRIBUTE = policy_dmn().replace("<definitions ", '<definitions editorAttribute="old" ')
 # The decision reads another decision in the same file through a file-qualified reference.
 SAME_FILE_REFERENCE = policy_dmn(
@@ -43,17 +46,34 @@ def test_validation_rejects_a_dmn_file(xml: str) -> None:
         SpecFileService.validate_dmn_xml("policy.dmn", xml.encode())
 
 
+class WritesStartedError(Exception):
+    """The import passed its checks and began to create groups."""
+
+
+def import_package(*files: tuple[str, str]) -> None:
+    package = {"files": [{"path": "review/main.bpmn", "content": BPMN}] + [{"path": p, "content": c} for p, c in files]}
+    with patch.object(ProcessModelImportService, "_ensure_process_group", side_effect=WritesStartedError):
+        ProcessModelImportService.import_from_filestore_package(package, "finance")
+
+
 def test_package_with_an_invalid_decision_writes_nothing() -> None:
-    package = {"files": [{"path": "valid.dmn", "content": policy_dmn()}, {"path": "bad.dmn", "content": EDITOR_ATTRIBUTE}]}
-    with patch.object(ProcessModelImportService, "_ensure_process_group") as create_group:
-        with pytest.raises(ApiError, match="dmn xml") as rejected:
-            ProcessModelImportService.import_from_filestore_package(package, "finance")
-        create_group.assert_not_called()
-    assert rejected.value.file_name == "bad.dmn"
+    with pytest.raises(ApiError, match="dmn xml") as rejected:
+        import_package(("review/valid.dmn", policy_dmn()), ("review/bad.dmn", EDITOR_ATTRIBUTE))
+    assert rejected.value.file_name == "review/bad.dmn"
 
 
-def test_package_check_uses_the_installed_file_name() -> None:
-    ProcessModelImportService._validate_decisions({"review/policy.dmn": SAME_FILE_REFERENCE.encode()})
+@pytest.mark.parametrize(("path", "accepted"), [("review/policy.dmn", True), ("review/sub/policy.dmn", False)])
+def test_package_checks_each_decision_under_its_installed_name(path: str, accepted: bool) -> None:
+    # The model directory is review, so the file is installed as policy.dmn or sub/policy.dmn.
+    # Only policy.dmn matches the file name in the decision's own reference.
+    with pytest.raises(WritesStartedError if accepted else ApiError):
+        import_package((path, SAME_FILE_REFERENCE))
+
+
+def test_package_with_an_unsupported_file_name_writes_nothing() -> None:
+    with pytest.raises(ApiError) as rejected:
+        import_package(("review/README", "notes"))
+    assert rejected.value.error_code == "unknown_extension"
 
 
 class TestDmnFileValidation(BaseTest):

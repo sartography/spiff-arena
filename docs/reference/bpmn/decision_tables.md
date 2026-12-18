@@ -102,7 +102,7 @@ The `.recovery.xml` file contains your current canvas edits, including changes m
 
 Ed requires a separate reviewer approval for the exact caller, decision, DMN revision and output path. In this example, the path is `["score"]`. Ed and Arena both treat an undeclared file as Python. To start a new FEEL run in Ed, declare the language and obtain approval for that exact revision.
 
-When you save, upload or import a DMN file, Arena checks it against the schema for its DMN version and reports the line of the first schema error.
+When you save, upload or import a DMN file, Arena checks it against the schema for its DMN version and reports the line of a schema error.
 Arena refuses a file that has a DTD, refers to an external resource or contains a DMN `import` element, so it does not support DMN imports.
 Files that are already stored, including files synced through git, are not checked again.
 

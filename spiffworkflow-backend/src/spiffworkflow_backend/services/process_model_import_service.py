@@ -1,5 +1,4 @@
 import json
-import os
 import re
 import time
 from dataclasses import dataclass
@@ -13,6 +12,7 @@ from lxml import etree  # type: ignore
 from spiffworkflow_backend.exceptions.api_error import ApiError
 from spiffworkflow_backend.models.process_group import ProcessGroup
 from spiffworkflow_backend.models.process_model import ProcessModelInfo
+from spiffworkflow_backend.services.file_system_service import FileSystemService
 from spiffworkflow_backend.services.process_model_service import ProcessModelService
 from spiffworkflow_backend.services.spec_file_service import ProcessModelFileInvalidError
 from spiffworkflow_backend.services.spec_file_service import SpecFileService
@@ -56,12 +56,15 @@ class InvalidFilestorePackageError(ImportError):
 
 class ProcessModelImportService:
     @staticmethod
-    def _validate_decisions(files: dict[str, bytes]) -> None:
-        # Check every DMN file before creating groups or writing any files, so a bad file cannot leave a partial import.
-        for path, contents in files.items():
+    def _validate_files(files: dict[str, bytes], model_dir: str = "") -> None:
+        # Check every file before creating groups or writing any files, so a bad file cannot leave a partial import.
+        # Use the names that update_file gets: a DMN file can refer to itself by that name.
+        for file_name, contents in files.items():
+            FileSystemService.assert_valid_file_name(file_name)
             try:
-                SpecFileService.validate_dmn_xml(os.path.basename(path), contents)
+                SpecFileService.validate_dmn_xml(file_name, contents)
             except ProcessModelFileInvalidError as exception:
+                path = f"{model_dir}/{file_name}" if model_dir else file_name
                 raise ApiError("process_model_file_invalid", str(exception), file_name=path) from exception
 
     @classmethod
@@ -89,13 +92,16 @@ class ProcessModelImportService:
     @classmethod
     def import_from_filestore_package(cls, package: dict[str, Any], process_group_id: str) -> list[ProcessModelInfo]:
         files = cls._filestore_files_relative_to_explicit_model(cls._filestore_files(package), package)
-        cls._validate_decisions(files)
-        process_group = cls._ensure_process_group(process_group_id)
         model_dirs = cls._filestore_model_dirs(files)
+        files_by_model_dir = {
+            model_dir: cls._filestore_files_for_model_dir(files, model_dir, model_dirs) for model_dir in model_dirs
+        }
+        for model_dir, model_files in files_by_model_dir.items():
+            cls._validate_files(model_files, model_dir)
+        process_group = cls._ensure_process_group(process_group_id)
         process_models = []
 
-        for model_dir in model_dirs:
-            model_files = cls._filestore_files_for_model_dir(files, model_dir, model_dirs)
+        for model_dir, model_files in files_by_model_dir.items():
             if not model_files:
                 continue
 
@@ -324,7 +330,7 @@ class ProcessModelImportService:
 
         repo_info = cls._parse_github_url(url)
         files = cls._fetch_files_from_github(repo_info)
-        cls._validate_decisions(files)
+        cls._validate_files(files)
         model_info = cls._extract_process_model_info(files)
         model_id = model_info.get("id") or cls._generate_id_from_url(url)
         full_process_model_id = f"{process_group.id}/{model_id}"
@@ -520,7 +526,7 @@ class ProcessModelImportService:
         process_group = ProcessModelService.get_process_group(process_group_id)
 
         files = cls._fetch_files_from_marketplace(alias)
-        cls._validate_decisions(files)
+        cls._validate_files(files)
         model_info = cls._extract_process_model_info(files)
 
         model_id = model_info.get("id") or alias
