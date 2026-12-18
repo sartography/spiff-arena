@@ -153,14 +153,24 @@ class WorkflowSpecService:
     def backfill_missing_spec_reference_records(
         bpmn_process_identifier: str,
     ) -> str | None:
-        process_models = ProcessModelService.get_process_models(recursive=True)
-        for process_model in process_models:
+        # Discover the BPMN source first. The dependency loader validates its DMN
+        # files and must be able to report an invalid decision to the scheduler.
+        for process_model in ProcessModelService.get_process_models(recursive=True):
             try:
-                refs = SpecFileService.reference_map(SpecFileService.get_references_for_process(process_model))
-                bpmn_process_identifiers = refs.keys()
-                if bpmn_process_identifier in bpmn_process_identifiers:
-                    SpecFileService.update_process_cache(refs[bpmn_process_identifier])
-                    return FileSystemService.full_path_to_process_model_file(process_model)
-            except Exception:
-                current_app.logger.warning("Failed to parse process ", process_model.id)
+                files = FileSystemService.get_files(process_model)
+            except (ApiError, OSError):
+                current_app.logger.warning("Cannot list files for model %s", process_model.id)
+                continue
+            for file in files:
+                if file.type != FileType.bpmn.value:
+                    continue
+                try:
+                    references = SpecFileService.get_references_for_file(file, process_model)
+                except (ValidationException, XMLSyntaxError, ApiError, OSError, ValueError):
+                    current_app.logger.warning("Cannot parse BPMN file %s in model %s", file.name, process_model.id)
+                    continue
+                for ref in references:
+                    if ref.type == "process" and ref.identifier == bpmn_process_identifier:
+                        SpecFileService.update_process_cache(ref)
+                        return FileSystemService.full_file_path(process_model, ref.file_name)
         return None
