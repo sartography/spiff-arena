@@ -111,8 +111,10 @@ If an editor adds an attribute the schema does not allow, remove that attribute 
 
 Before an upgrade, check the DMN files in scheduled models and their called processes.
 A new run checks the files on disk, including files saved by older editors.
-If a file fails validation, the model stays open for repair and the file has an `ERROR` reference.
-Correct the XML and save it. The scheduler checks the model again on its next poll.
+If a DMN file fails validation, the model stays open for repair and the file has an `ERROR` reference.
+When Arena refreshes its cache, it skips the invalid file and keeps valid processes, message usage, timers and other decisions.
+The model cannot start until you correct the XML and save the file, even if the process does not use that decision.
+The scheduler checks the model again on its next poll.
 
 For backend integrations, pass the original bytes to `MyCustomParser.add_dmn_str` with the file name.
 Reserve `add_dmn_xml` for a trusted tree that has already passed these checks.

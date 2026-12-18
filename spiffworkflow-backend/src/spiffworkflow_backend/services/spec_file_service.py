@@ -52,11 +52,23 @@ class SpecFileService(FileSystemService):
     @staticmethod
     def get_references_for_process(
         process_model_info: ProcessModelInfo,
+        *,
+        dmn_failures: list[tuple[str, str]] | None = None,
     ) -> list[Reference]:
+        """Collect metadata from stored files. Saves and workflow starts validate each decision separately."""
         files = FileSystemService.get_files(process_model_info)
         references = []
         for file in files:
-            references.extend(SpecFileService.get_references_for_file(file, process_model_info))
+            try:
+                references.extend(SpecFileService.get_references_for_file(file, process_model_info))
+            except ProcessModelFileInvalidError as exc:
+                if file.type != FileType.dmn.value:
+                    raise
+                # An old decision can fail today's schema without changing the model's BPMN references.
+                location = f"{process_model_info.id}/{file.name}"
+                current_app.logger.warning("Skipping decision references for %s: %s", location, exc)
+                if dmn_failures is not None:
+                    dmn_failures.append((location, str(exc)))
         return references
 
     @classmethod

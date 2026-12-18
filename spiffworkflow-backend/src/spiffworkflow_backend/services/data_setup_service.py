@@ -40,6 +40,7 @@ class DataSetupService:
         process_models_read: list[str] = []
         process_model_count = 0
         failing_process_models = []
+        dmn_failures: list[tuple[str, str]] = []
         files = FileSystemService.walk_files_from_root_path(True, None)
         reference_objects: dict[str, ReferenceCacheModel] = {}
         all_data_store_specifications: dict[tuple[str, str, str], Any] = {}
@@ -51,8 +52,9 @@ class DataSetupService:
                 process_model = ProcessModelService.get_process_model_from_path(file)
                 process_model_count += 1
                 process_models_read.append(process_model.id)
-                # Use the common processing logic
-                model_refs, model_failures = cls._extract_process_model_references(process_model, reference_objects)
+                model_refs, model_failures = cls._extract_process_model_references(
+                    process_model, reference_objects, dmn_failures=dmn_failures
+                )
                 references.extend(model_refs)
                 failing_process_models.extend(model_failures)
             elif FileSystemService.is_data_store_json_file(file):
@@ -87,12 +89,14 @@ class DataSetupService:
         MessageDefinitionService.save_all_message_models(all_message_models, usage_map)
         db.session.commit()
 
-        # Models whose files did not parse keep their schedules until they parse again.
+        # Models with unreadable BPMN keep their schedules until the files parse again.
         unparsed = [failure[0] for failure in failing_process_models]
         cls._update_process_model_caches_for_references(references, failing_process_models)
         cls._sync_process_model_schedules(
             references, unparsed=unparsed, full_refresh_read=process_models_read, files_changed_since=files_read_from
         )
+        # Report invalid decisions separately so they do not prevent the registration of BPMN timers.
+        failing_process_models.extend(dmn_failures)
         current_app.logger.info(
             f"Refreshed process model caches: {process_model_count} process models, {len(references)} references,"
             f" {len(failing_process_models)} failures, in {time.monotonic() - started_at:.1f}s"
@@ -342,7 +346,11 @@ class DataSetupService:
 
     @classmethod
     def _extract_process_model_references(
-        cls, process_model: ProcessModelInfo, reference_objects: dict[str, ReferenceCacheModel]
+        cls,
+        process_model: ProcessModelInfo,
+        reference_objects: dict[str, ReferenceCacheModel],
+        *,
+        dmn_failures: list[tuple[str, str]] | None = None,
     ) -> tuple[list, list]:
         failing_process_models = []
         references = []
@@ -350,7 +358,7 @@ class DataSetupService:
         current_app.logger.debug(f"Extracting References for Process Model: {process_model.display_name}")
 
         try:
-            refs = SpecFileService.get_references_for_process(process_model)
+            refs = SpecFileService.get_references_for_process(process_model, dmn_failures=dmn_failures)
             for ref in refs:
                 try:
                     reference_cache = ReferenceCacheModel.from_spec_reference(ref)

@@ -136,6 +136,39 @@ class TestProcessModelSchedules(BaseTest):
         next_run_at = self._schedule(process_model).next_run_at_in_seconds
         assert next_run_at is not None and next_run_at > round(time.time())
 
+    def test_full_refresh_registers_a_new_timer_beside_an_invalid_decision(
+        self, app: Flask, with_db_and_bpmn_file_cleanup: None, caplog: pytest.LogCaptureFixture
+    ) -> None:
+        model = load_test_spec(CYCLE_MODEL, **CYCLE_FILES)
+        SpecFileService.update_file(model, "valid.dmn", policy_dmn(decision_id="other", namespace="urn:other").encode())
+        SpecFileService.update_file(model, "legacy.dmn", policy_dmn().encode())
+        legacy = policy_dmn().replace("<definitions ", '<definitions editorAttribute="ruleCanary" ')
+        SpecFileService.write_file_data_to_system(SpecFileService.full_file_path(model, "legacy.dmn"), legacy.encode())
+        assert ProcessModelScheduleModel.query.count() == 0
+
+        failures = DataSetupService.refresh_process_model_caches()
+
+        refs = ReferenceCacheModel.basic_query().filter_by(relative_location=model.id).all()
+        assert {(ref.type, ref.identifier) for ref in refs} == {("process", "cycle_timer"), ("decision", "other")}
+        assert self._schedule(model).bpmn_timer_expression == TIMER
+        ((location, error),) = failures
+        assert location == f"{model.id}/legacy.dmn"
+        assert "Invalid DMN document" in error
+
+        self._make_due(model)
+        due = self._schedule(model).next_run_at_in_seconds
+        BackgroundProcessingService.do_start_scheduled_process_model_runs()
+        assert not self._instances(model)
+        assert self._schedule(model).next_run_at_in_seconds == due
+        assert "ruleCanary" not in error
+        assert "ruleCanary" not in caplog.text
+
+        SpecFileService.update_file(model, "legacy.dmn", policy_dmn().encode())
+        assert DataSetupService.refresh_process_model_caches() == []
+        assert ReferenceCacheModel.basic_query().filter_by(type="decision", identifier="score").one().file_name == "legacy.dmn"
+        BackgroundProcessingService.do_start_scheduled_process_model_runs()
+        assert len(self._instances(model)) == 1
+
     def test_invalid_stored_decision_keeps_the_run_due_until_repaired(
         self, app: Flask, with_db_and_bpmn_file_cleanup: None, frozen_clock: None
     ) -> None:
