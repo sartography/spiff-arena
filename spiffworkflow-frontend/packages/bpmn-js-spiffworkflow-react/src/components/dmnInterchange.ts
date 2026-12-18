@@ -122,7 +122,7 @@ const boxed = new Set([
 ]);
 
 // Compare content outside the editing controls again after a user edit.
-function protectedContent({ doc, format }: Source) {
+function protectedContent({ doc, format }: Source, removed?: Set<string>) {
   const protectedNodes = Array.from(
     doc.getElementsByTagNameNS(format.dmn.uri, '*'),
   )
@@ -136,6 +136,9 @@ function protectedContent({ doc, format }: Source) {
         ].includes(node.localName) ||
         (node.parentElement?.localName === 'decision' &&
           boxed.has(node.localName)),
+    )
+    .filter(
+      (node) => !removed?.has(node.closest('rule')?.getAttribute('id') ?? ''),
     )
     .map((node) => [node.parentElement?.getAttribute('id'), content(node)]);
   // Only the first diagram is editable in the DRD view.
@@ -207,9 +210,69 @@ function spellings({ doc, format }: Source) {
   };
 }
 
-export function checkDmnRoundTrip(source: Source, projection: string) {
+interface Extensible {
+  extensionElements?: {
+    values?: { $descriptor: { isGeneric?: boolean; properties?: unknown[] } }[];
+  };
+}
+
+interface Rule extends Extensible {
+  id?: string;
+  $parent: object | null;
+  inputEntry?: Extensible[];
+  outputEntry?: Extensible[];
+}
+
+interface Definitions {
+  drgElement?: { decisionLogic?: { rule?: Rule[] } }[];
+}
+
+export function checkDmnRoundTrip(
+  source: Source,
+  projection: string,
+  definitions?: Definitions,
+) {
   const restore = spellings(source);
   const protectedXml = protectedContent(source);
+
+  // dmn-js detaches the original rule on removal and reattaches it on undo.
+  // Never infer a user deletion from a missing XML element alone.
+  const rules = (definitions?.drgElement ?? []).flatMap(
+    (decision) => decision.decisionLogic?.rule ?? [],
+  );
+  for (const rule of rules) {
+    // The table's ID handler walks descriptor properties when removing rows.
+    // Generic vendor elements are opaque and have no declared properties.
+    const owners = [
+      rule,
+      ...(rule.inputEntry ?? []),
+      ...(rule.outputEntry ?? []),
+    ];
+    for (const owner of owners) {
+      for (const { $descriptor } of owner.extensionElements?.values ?? []) {
+        if ($descriptor.isGeneric) $descriptor.properties ??= [];
+      }
+    }
+  }
+
+  function preservesContent(result: Source) {
+    const removed = new Set<string>();
+    for (const rule of rules) {
+      if (rule.id && rule.$parent === null) removed.add(rule.id);
+    }
+    if (removed.size) {
+      for (const rule of result.doc.getElementsByTagNameNS(
+        result.format.dmn.uri,
+        'rule',
+      )) {
+        removed.delete(rule.getAttribute('id') ?? '');
+      }
+    }
+    const expected = removed.size
+      ? protectedContent(source, removed)
+      : protectedXml;
+    return protectedContent(result) === expected;
+  }
 
   function check(xml: string, initial: boolean) {
     const result = readDmn(xml);
@@ -220,7 +283,7 @@ export function checkDmnRoundTrip(source: Source, projection: string) {
     const preserved = initial
       ? JSON.stringify(content(result.doc)) ===
         JSON.stringify(content(source.doc))
-      : protectedContent(result) === protectedXml;
+      : preservesContent(result);
     if (!preserved) {
       throw new Error(
         'The diagram cannot preserve all of the original DMN content.',

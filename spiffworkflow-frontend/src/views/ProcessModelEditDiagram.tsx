@@ -1201,10 +1201,19 @@ export default function ProcessModelEditDiagram() {
 
   const appropriateEditor = () => {
     if (isDmn()) {
+      const savedDmnXML =
+        processModelFile &&
+        processModelFile.name === params.file_name &&
+        modifyProcessIdentifierForPathParam(
+          processModelFile.process_model_id,
+        ) === modifiedProcessModelId
+          ? processModelFile.file_contents
+          : undefined;
       return (
         <ReactDiagramEditor
           diagramType="dmn"
           diagramXML={bpmnXmlForDiagramRendering}
+          savedDmnXML={savedDmnXML}
           fileName={params.file_name}
           hasUnsavedChanges={diagramHasChanges}
           onDeleteFile={onDeleteFile}

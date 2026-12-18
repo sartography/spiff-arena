@@ -39,6 +39,7 @@ type OwnProps = {
   activeUserElement?: React.ReactElement;
   callers?: ProcessReference[];
   diagramXML?: string | null;
+  savedDmnXML?: string;
   disableSaveButton?: boolean;
   fileName?: string;
   hasUnsavedChanges?: boolean;
@@ -75,6 +76,7 @@ export default function ReactDiagramEditor({
   callers,
   diagramType,
   diagramXML,
+  savedDmnXML,
   disableSaveButton,
   fileName,
   hasUnsavedChanges,
@@ -120,6 +122,11 @@ export default function ReactDiagramEditor({
   const [dmnStatus, setDmnStatus] = useState<DmnStatus>('loading');
   const sourceOnly =
     diagramType === 'dmn' && typeof dmnStatus === 'object' ? dmnStatus : null;
+  // The rendering XML can include a failed PUT. Only the server response
+  // confirms which revision was saved. New files have only the import source.
+  const sourceXML = sourceOnly
+    ? (savedDmnXML ?? sourceOnly.original)
+    : undefined;
   const dmnSaveDisabled = diagramType === 'dmn' && dmnStatus !== 'editable';
   useLayoutEffect(() => {
     setDmnStatus('loading');
@@ -207,7 +214,7 @@ export default function ReactDiagramEditor({
   }
 
   const downloadXmlFile = async (mode: 'checked' | 'recovery') => {
-    const xml = sourceOnly?.original ?? (await serializeDiagram(mode));
+    const xml = sourceXML ?? (await serializeDiagram(mode));
     if (xml) {
       const element = document.createElement('a');
       const file = new Blob([xml], {
@@ -454,7 +461,7 @@ export default function ReactDiagramEditor({
             component="textarea"
             aria-label={t('diagram_dmn_original')}
             readOnly
-            value={sourceOnly.original}
+            value={sourceXML}
             spellCheck={false}
             sx={{
               p: 2,

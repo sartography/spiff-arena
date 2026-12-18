@@ -76,6 +76,59 @@ describe('original-format DMN editing', () => {
     },
   );
 
+  it('allows a deleted rule and still protects surviving rules and undo', async () => {
+    const xml = fixture('quality')
+      .replace(
+        '<rule id="checked">',
+        `<rule id="checked">
+        <extensionElements><v:tag xmlns:v="urn:meta">old</v:tag></extensionElements>`,
+      )
+      .replace(
+        '<outputEntry id="scoreValue">',
+        '<outputEntry id="scoreValue"><extensionElements><v:source xmlns:v="urn:meta">catalog</v:source></extensionElements>',
+      )
+      .replace(
+        '</decisionTable>',
+        `<rule id="other">
+        <inputEntry id="more"><text>-</text></inputEntry>
+        <outputEntry id="second"><text>25</text></outputEntry>
+        <annotationEntry><text>Keep me</text></annotationEntry>
+      </rule></decisionTable>`,
+      );
+    const input = source(xml);
+    const modeler = new DmnModeler({ moddleExtensions: input.format });
+    try {
+      await modeler.importXML(xml);
+      const save = async () => (await modeler.saveXML({ format: true })).xml;
+      const check = checkDmnRoundTrip(
+        input,
+        await save(),
+        modeler.getDefinitions(),
+      );
+      const viewer = modeler.getActiveViewer();
+      const [first, second] = viewer.get('sheet').getRoot().rows;
+      const modeling = viewer.get('modeling');
+      modeling.updateProperties(second.businessObject.outputEntry[0], {
+        text: '28',
+      });
+      const before = await save();
+      modeling.removeRow(first);
+      const after = await save();
+      expect(after).not.toContain('Reviewed sample');
+      expect(after).not.toContain('v:tag');
+      expect(after).not.toContain('catalog');
+      expect(check(after)).toContain('<text>28</text>');
+      expect(() => check(after.replace('Keep me', 'lost'))).toThrow(/preserve/);
+      viewer.get('commandStack').undo();
+      expect(check(await save())).toBe(before);
+      // A serializer dropping an entire rule is not a user deletion.
+      expect(() => check(after)).toThrow(/preserve/);
+      expect(() => check(before.replace('old', 'gone'))).toThrow(/preserve/);
+    } finally {
+      modeler.destroy();
+    }
+  });
+
   it('preserves explicit defaults and decimal geometry without reverting a move', () => {
     const xml = fixture('mixed-context')
       .replace('PRIORITY', 'UNIQUE')
