@@ -13,10 +13,7 @@ import {
   ProcessReferencesDialog,
   DiagramNavigationBreadcrumbs,
 } from '../../packages/bpmn-js-spiffworkflow-react/src';
-import type {
-  DiagramNavigationItem,
-  DmnStatus,
-} from '../../packages/bpmn-js-spiffworkflow-react/src';
+import type { DiagramNavigationItem } from '../../packages/bpmn-js-spiffworkflow-react/src';
 
 import { modifyProcessIdentifierForPathParam } from '../helpers';
 import { useUriListForPermissions } from '../hooks/UriListForPermissions';
@@ -39,8 +36,6 @@ type OwnProps = {
   activeUserElement?: React.ReactElement;
   callers?: ProcessReference[];
   diagramXML?: string | null;
-  savedDmnXML?: string;
-  rejectedDmnXML?: string;
   disableSaveButton?: boolean;
   fileName?: string;
   hasUnsavedChanges?: boolean;
@@ -77,8 +72,6 @@ export default function ReactDiagramEditor({
   callers,
   diagramType,
   diagramXML,
-  savedDmnXML,
-  rejectedDmnXML,
   disableSaveButton,
   fileName,
   hasUnsavedChanges,
@@ -121,17 +114,11 @@ export default function ReactDiagramEditor({
     diagramType,
   ]);
   const diagramGeneration = useRef(0);
-  const [dmnStatus, setDmnStatus] = useState<DmnStatus>('loading');
-  const sourceOnly =
-    diagramType === 'dmn' && typeof dmnStatus === 'object' ? dmnStatus : null;
-  // The rendering XML can include a failed PUT. Only the server response
-  // confirms which revision was saved. New files have only the import source.
-  const sourceXML = sourceOnly
-    ? (savedDmnXML ?? sourceOnly.original)
-    : undefined;
-  const dmnSaveDisabled = diagramType === 'dmn' && dmnStatus !== 'editable';
+  // The source of a DMN file the editor cannot write back unchanged.
+  const [dmnReadOnly, setDmnReadOnly] = useState<string | null>(null);
+
   useLayoutEffect(() => {
-    setDmnStatus('loading');
+    setDmnReadOnly(null);
   }, [diagramKey, diagramXML]);
 
   useLayoutEffect(() => {
@@ -194,7 +181,7 @@ export default function ReactDiagramEditor({
   }
 
   async function handleSave() {
-    if (!saveDiagram || dmnSaveDisabled) {
+    if (!saveDiagram) {
       return;
     }
     const xml = await serializeDiagram();
@@ -215,14 +202,8 @@ export default function ReactDiagramEditor({
     }
   }
 
-  const downloadXmlFile = async (mode: 'checked' | 'recovery' | 'draft') => {
-    if (!canDownload) {
-      return;
-    }
-    const xml =
-      mode === 'draft'
-        ? rejectedDmnXML
-        : (sourceXML ?? (await serializeDiagram(mode)));
+  const downloadXmlFile = async (mode: 'checked' | 'recovery') => {
+    const xml = dmnReadOnly ?? (await serializeDiagram(mode));
     if (xml) {
       const element = document.createElement('a');
       const file = new Blob([xml], {
@@ -231,12 +212,10 @@ export default function ReactDiagramEditor({
       const name = fileName || `${modifiedProcessModelId}.${diagramType}`;
       const objectUrl = URL.createObjectURL(file);
       element.href = objectUrl;
-      element.download = name;
-      if (mode === 'recovery') {
-        element.download = `${name.replace(/\.bpmn$/i, '')}.recovery.xml`;
-      } else if (mode === 'draft') {
-        element.download = `${name.replace(/\.dmn$/i, '')}.draft.dmn`;
-      }
+      element.download =
+        mode === 'recovery'
+          ? `${name.replace(/\.bpmn$/i, '')}.recovery.xml`
+          : name;
       document.body.appendChild(element);
       element.click();
 
@@ -341,7 +320,7 @@ export default function ReactDiagramEditor({
       <DiagramActionBar
         canSave={ability.can('PUT', targetUris.processModelFileShowPath)}
         onSave={handleSave}
-        saveDisabled={disableSaveButton || dmnSaveDisabled}
+        saveDisabled={disableSaveButton || dmnReadOnly !== null}
         saveLabel={t('save')}
         saveRequiresAttention={hasUnsavedChanges}
         saveTooltip={saveTooltip}
@@ -422,7 +401,7 @@ export default function ReactDiagramEditor({
               viewXmlLabel={t('diagram_view_xml')}
             />
           )}
-          {!sourceOnly && diagramControlButtons()}
+          {dmnReadOnly === null && diagramControlButtons()}
         </Box>
         <Box
           sx={{
@@ -442,7 +421,7 @@ export default function ReactDiagramEditor({
           </div>
         </Box>
       </Box>
-      {serializationError && !sourceOnly && (
+      {serializationError && (
         <Alert severity="error">
           {serializationError.message}
           {canRecover && (
@@ -464,33 +443,20 @@ export default function ReactDiagramEditor({
         </Alert>
       )}
       {showReferences()}
-      {sourceOnly ? (
+      {dmnReadOnly !== null ? (
         <>
-          <Alert severity="warning">
-            {t('diagram_dmn_source_only')}
-            {canDownload && rejectedDmnXML && (
-              <Button
-                color="inherit"
-                size="small"
-                variant="outlined"
-                sx={{ ml: 1 }}
-                onClick={() => downloadXmlFile('draft')}
-              >
-                {t('diagram_dmn_download_draft')}
-              </Button>
-            )}
-          </Alert>
+          <Alert severity="warning">{t('diagram_dmn_read_only')}</Alert>
           <Box
             component="textarea"
-            aria-label={t('diagram_dmn_original')}
+            aria-label={t('diagram_dmn_source')}
             readOnly
-            value={sourceXML}
+            value={dmnReadOnly}
             spellCheck={false}
             sx={{
               p: 2,
               width: '100%',
-              height: '100%',
               minHeight: 320,
+              flex: 1,
               fontFamily: 'monospace',
               color: 'text.primary',
               bgcolor: 'background.paper',
@@ -500,8 +466,8 @@ export default function ReactDiagramEditor({
       ) : (
         <BpmnEditor
           key={diagramKey}
-          onDmnStatus={setDmnStatus}
           ref={bpmnEditorRef}
+          onDmnReadOnly={setDmnReadOnly}
           apiService={spiffBpmnApiService}
           modifiedProcessModelId={modifiedProcessModelId}
           diagramType={diagramType as 'bpmn' | 'dmn' | 'readonly'}

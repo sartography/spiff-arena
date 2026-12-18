@@ -235,17 +235,6 @@ describe('DMN language selection', () => {
     },
   );
 
-  it('saves the last literal edit immediately in a legacy file', async () => {
-    await open(literal.replace(' expressionLanguage="FEEL"', ''));
-    const input = within(container).getByLabelText('Literal expression editor');
-    input.textContent = '"edited"';
-    fireEvent.input(input);
-    fireEvent.blur(input);
-    const xml = await save();
-    expect(xml).toContain('<text>"edited"</text>');
-    expect(xml).not.toContain('expressionLanguage=');
-  });
-
   it('shows no language row for a literal expression', async () => {
     await open(literal);
     expect(container.querySelector('.literal-expression')).not.toBeNull();

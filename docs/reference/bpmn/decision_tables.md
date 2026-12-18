@@ -41,27 +41,10 @@ This policy allows for gathering multiple results.
 A table evaluated as Python supports only these three, and Collect without an aggregation such as Sum or Count.
 Other hit policies, and Collect aggregations, need FEEL (see below). A Python table that uses one is a validation error.
 
-## Edit a DMN file in its original version
+## DMN Versions
 
-Arena can edit DMN 1.3, 1.4, 1.5 and 1.6 files that the diagram editor can preserve.
-For example, you can change a rule in a DMN 1.5 table and keep its item type constraints.
-Saving the table keeps the file in DMN 1.5. Use DMN Studio if you need to convert a copy.
-
-1. Open the DMN file. If it opens on the diagram, select **Open decision table** on the decision.
-2. Edit a cell, leave the cell and select **Save**. Wait for confirmation.
-3. Reopen the file and check the rule. To use the file in Ed, open the file name menu,
-   select **Download** and open the downloaded file in Ed. Check the model language,
-   decision ID and workflow result field before running the task.
-
-If the editor cannot preserve the file, Arena displays the original XML as read-only
-and disables **Save**. This can happen if the editor would drop a comment or a type
-constraint. **Download** gives you the original XML when you have permission to download it.
-Unsaved graphical changes are excluded.
-
-If a save fails and the editor then switches to read-only mode, select
-**Download unsaved draft** before you reload or leave the file. This separate
-`.draft.dmn` copy contains the XML you submitted in the failed save. It excludes
-later edits. Check the draft against the saved file before you use it.
+Arena edits DMN 1.3, 1.4, 1.5 and 1.6 files and saves each in its own version.
+If the editor cannot keep everything in a file, such as a comment or a newer boxed expression, Arena shows the file read-only.
 
 ## Choose the Model Language
 

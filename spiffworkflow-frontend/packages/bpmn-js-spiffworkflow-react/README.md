@@ -143,8 +143,8 @@ The main diagram editor component supporting BPMN, DMN, and read-only viewing.
 | `onServiceTasksRequested`    | Called when service task list is needed      |
 | `onDataStoresRequested`      | Called when data store list is needed        |
 | `onMessagesRequested`        | Called when message list is needed           |
-| `onDmnStatus`                 | Reports DMN status changes                   |
 | `onDmnFilesRequested`        | Called when DMN file list is needed          |
+| `onDmnReadOnly`              | Called with the source of a DMN file that the editor cannot save unchanged; `getXML` then throws |
 | `onJsonSchemaFilesRequested` | Called when JSON schema list is needed       |
 | `onSearchProcessModels`      | Called when searching for call activities    |
 | `onCallActivityOverlayClick` | Called when call activity overlay is clicked |
@@ -165,19 +165,6 @@ Business Rule Task kept its result fields. Keep the diagram open and offer
 users with download permission a separate recovery action. Call
 `getRecoveryXML()` only for that action. The recovery copy can contain missing
 or changed fields. Never send it to the save endpoint.
-
-For DMN, enable Save only when `onDmnStatus` reports `'editable'`. If the
-editor reports `{ original }`, show the source as read-only and disable Save.
-The original is the XML the editor received through a prop, URL or API.
-If you reload an unsaved draft, keep the last confirmed server response
-for the saved file and its download.
-
-Use `getXML()` for normal saves and downloads. Stop if it throws or returns
-an empty string. After a successful import, a mounted editor can return its
-unchecked canvas through `getRecoveryXML()`, even if the first preservation
-check fails.
-Use this copy only for local recovery. It can omit content from the source.
-Recovery returns an empty string while loading or if the initial import failed.
 
 ## API Service
 

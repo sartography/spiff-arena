@@ -139,8 +139,6 @@ export function fileLanguages() {
   }
 
   return {
-    // Save can run before dmn-js commits a delayed input, even after blur.
-    debounceInput: false,
     additionalModules: [
       {
         expressionLanguages: ['factory', ['_parent', languages]],
