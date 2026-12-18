@@ -4,6 +4,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import BpmnEditor, {
   BpmnEditorRef,
 } from '../../packages/bpmn-js-spiffworkflow-react/src/components/BpmnEditor';
+import { KeepVendorContentModule } from '../../packages/bpmn-js-spiffworkflow-react/src/components/dmnInterchange';
 
 const saved = vi.hoisted(() => ({ xml: '' }));
 vi.mock('bpmn-js/lib/Modeler', () => {
@@ -158,6 +159,9 @@ describe('BpmnEditor DMN versions', () => {
     expect(dmn.options[0].moddleExtensions.dmn.uri).toBe(
       'https://www.omg.org/spec/DMN/20240513/MODEL/',
     );
+    expect(dmn.options[0].decisionTable.additionalModules).toContain(
+      KeepVendorContentModule,
+    );
     expect(onDmnReadOnly).not.toHaveBeenCalled();
   });
 
@@ -223,16 +227,19 @@ describe('BpmnEditor DMN versions', () => {
     await waitFor(async () => expect(await ref.current?.getXML()).toBe(next));
   });
 
-  it('leaves DMN 1.2 files to dmn-js migration', async () => {
+  it('is read-only for a DMN 1.2 file, which dmn-js cannot import', async () => {
     const xml = dmnFile('20180521');
-    dmn.exported = dmnFile('20191111');
-    const { ref, onDmnReadOnly } = open(xml);
-    await waitFor(async () =>
-      expect(await ref.current?.getXML()).toBe(dmn.exported),
+    dmn.pending = Promise.reject(
+      new Error(
+        'unsupported DMN 1.2 file detected; only DMN 1.3 files can be opened',
+      ),
     );
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    const { ref, onDmnReadOnly } = open(xml);
+    await waitFor(() => expect(onDmnReadOnly).toHaveBeenCalledWith(xml));
     expect(dmn.options[0].moddleExtensions.dmn.uri).toBe(
       'https://www.omg.org/spec/DMN/20191111/MODEL/',
     );
-    expect(onDmnReadOnly).not.toHaveBeenCalled();
+    await expect(ref.current?.getXML()).rejects.toThrow(/read-only/);
   });
 });

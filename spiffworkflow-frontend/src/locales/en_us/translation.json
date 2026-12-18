@@ -102,7 +102,7 @@
   "details": "Details",
   "details_label": "Details",
   "configured_retries": "Configured retries",
-  "diagram_dmn_read_only": "The editor cannot keep everything in this DMN file, so it is read-only. Download gives you the file as it is.",
+  "diagram_dmn_read_only": "The editor cannot open this DMN file without changing it, so it is read-only. Download gives you the file as it is.",
   "diagram_dmn_source": "DMN source",
   "diagram_download": "Download",
   "diagram_download_recovery": "Download recovery copy",

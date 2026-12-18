@@ -6,6 +6,7 @@ import {
   allowGenericExtensions,
   dmnFormat,
   dmnRoundTrips,
+  KeepVendorContentModule,
 } from '../../packages/bpmn-js-spiffworkflow-react/src/components/dmnInterchange';
 
 const fixture = (name: string) =>
@@ -67,7 +68,10 @@ function hidden(xml: string, removedRule?: string) {
 async function open(xml: string) {
   const format = dmnFormat(xml);
   expect(format).not.toBeNull();
-  const modeler = new DmnModeler({ moddleExtensions: format });
+  const modeler = new DmnModeler({
+    moddleExtensions: format,
+    decisionTable: { additionalModules: [KeepVendorContentModule] },
+  });
   const { warnings } = await modeler.importXML(xml, { open: false });
   expect(warnings).toEqual([]);
   // As BpmnEditor does after every DMN import.
@@ -91,6 +95,7 @@ async function openTable(xml: string, decision: string) {
     ...session,
     modeling: viewer.get('modeling'),
     sheet: viewer.get('sheet'),
+    clipboard: viewer.get('copyCutPaste'),
     undo: () => viewer.get('commandStack').undo(),
   };
 }
@@ -135,7 +140,7 @@ describe('DMN versions', () => {
     }
   });
 
-  it('leaves DMN 1.1 and 1.2 files to dmn-js migration', () => {
+  it('has no format for DMN 1.1 and 1.2 files, which dmn-js cannot open', async () => {
     for (const ns of [
       // eslint-disable-next-line sonarjs/no-clear-text-protocols -- XML namespace for DMN 1.1
       'http://www.omg.org/spec/DMN/20151101/dmn.xsd',
@@ -149,6 +154,18 @@ describe('DMN versions', () => {
       ).toBeNull();
     }
     expect(dmnFormat('<definitions')).toBeNull();
+    // BpmnEditor shows these files read-only.
+    const modeler = new DmnModeler({});
+    await expect(
+      modeler.importXML(
+        fixture('mixed-context').replace(
+          'https://www.omg.org/spec/DMN/20191111/MODEL/',
+          // eslint-disable-next-line sonarjs/no-clear-text-protocols -- XML namespace for DMN 1.2
+          'http://www.omg.org/spec/DMN/20180521/MODEL/',
+        ),
+      ),
+    ).rejects.toThrow(/only DMN 1.3 files can be opened/);
+    modeler.destroy();
   });
 });
 
@@ -267,6 +284,46 @@ describe('edits keep content the editor does not show', () => {
       }
     },
   );
+
+  it.each([
+    [
+      'an extension',
+      '<rule id="checked"><extensionElements><v:tag xmlns:v="urn:meta">old</v:tag></extensionElements>',
+    ],
+    [
+      'a vendor attribute',
+      '<rule id="checked" xmlns:v="urn:meta" v:stage="pilot">',
+    ],
+  ])(
+    'does not cut or copy a rule that holds %s, which paste would lose',
+    async (_, rule) => {
+      const xml = fixture('quality').replace('<rule id="checked">', rule);
+      const table = await openTable(xml, 'quality');
+      try {
+        const before = await table.save();
+        const [row] = table.sheet.getRoot().rows;
+        table.clipboard.cut(row);
+        table.clipboard.copy(row);
+        expect(table.clipboard.pasteAfter(row)).toBeUndefined();
+        expect(await table.save()).toBe(before);
+      } finally {
+        table.modeler.destroy();
+      }
+    },
+  );
+
+  it('still copies and pastes a rule without vendor content', async () => {
+    const table = await openTable(fixtures.quality(), 'quality');
+    try {
+      table.modeling.addRow({ type: 'dmn:DecisionRule' });
+      const plain = table.sheet.getRoot().rows[1];
+      table.clipboard.copy(plain);
+      expect(table.clipboard.pasteAfter(plain)).toBe(true);
+      expect(table.sheet.getRoot().rows).toHaveLength(3);
+    } finally {
+      table.modeler.destroy();
+    }
+  });
 
   it('edits a literal expression', async () => {
     const xml = fixtures['constrained-type']();

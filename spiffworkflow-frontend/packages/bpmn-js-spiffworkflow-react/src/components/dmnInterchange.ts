@@ -37,7 +37,7 @@ const formats = [
 
 export type DmnFormat = (typeof formats)[number];
 
-// What dmn-js uses anyway: new files and DMN 1.1 and 1.2 files it migrates.
+// For new files. dmn-js cannot open DMN 1.1 and 1.2 files, so they are read-only.
 export const defaultDmnFormat = formats[0];
 
 // Pass as moddleExtensions so dmn-js reads and writes the file's own version.
@@ -165,3 +165,61 @@ export function allowGenericExtensions(definitions: ModdleObject) {
   };
   visit(definitions);
 }
+
+// True if an object or anything inside it holds vendor content: an extension
+// that dmn-js reads as a generic element, or an attribute from another namespace.
+function holdsVendorContent(root: unknown) {
+  const seen = new Set<object>();
+  const visit = (node: unknown): boolean => {
+    if (!node || typeof node !== 'object' || seen.has(node)) return false;
+    seen.add(node);
+    if (Array.isArray(node)) return node.some(visit);
+    const element = node as ModdleObject;
+    const attrs = Object.keys((element.$attrs as object | undefined) ?? {});
+    return (
+      Boolean(element.$descriptor?.isGeneric) ||
+      attrs.some((attr) => attr !== 'xmlns' && !attr.startsWith('xmlns:')) ||
+      Object.keys(element)
+        .filter((key) => !key.startsWith('$'))
+        .some((key) => visit(element[key]))
+    );
+  };
+  return visit(root);
+}
+
+type TableElement = {
+  businessObject?: unknown;
+  cells?: { businessObject?: unknown }[];
+};
+type Clipboard = Record<'copy' | 'cut', (elements: unknown) => void>;
+
+// dmn-js's clipboard drops vendor attributes and cannot paste vendor
+// extensions, so a cut row or column would lose them. Copy and cut do nothing
+// for a row or column that holds any. Add to the decision table's modules.
+class KeepVendorContent {
+  static $inject = ['copyCutPaste'];
+
+  constructor(clipboard: Clipboard) {
+    (['copy', 'cut'] as const).forEach((action) => {
+      const run = clipboard[action].bind(clipboard);
+      // eslint-disable-next-line no-param-reassign -- wraps the dmn-js service
+      clipboard[action] = (elements) => {
+        const list = (
+          Array.isArray(elements) ? elements : [elements]
+        ) as TableElement[];
+        const vendor = list.some((element) =>
+          holdsVendorContent([
+            element?.businessObject,
+            ...(element?.cells ?? []).map((cell) => cell.businessObject),
+          ]),
+        );
+        if (!vendor) run(elements);
+      };
+    });
+  }
+}
+
+export const KeepVendorContentModule = {
+  __init__: ['keepVendorContent'],
+  keepVendorContent: ['type', KeepVendorContent],
+};

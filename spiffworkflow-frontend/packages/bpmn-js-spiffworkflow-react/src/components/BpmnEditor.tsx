@@ -15,6 +15,7 @@ import {
   defaultDmnFormat,
   dmnFormat,
   dmnRoundTrips,
+  KeepVendorContentModule,
 } from './dmnInterchange';
 import {
   DmnLanguagePropertiesModule,
@@ -96,8 +97,8 @@ export type TaskMetadataItem =
 const DEFAULT_TASK_METADATA_KEYS: TaskMetadataItem[] = [];
 
 export interface BpmnEditorInternalProps extends BpmnEditorProps {
-  // Called with the source XML when a DMN file opens but the editor cannot
-  // write all of it back. getXML then throws for that file.
+  // Called with the source XML when the editor cannot open a DMN file or
+  // cannot write all of it back. getXML then throws for that file.
   onDmnReadOnly?: (xml: string) => void;
   taskMetadataKeys?: TaskMetadataItem[] | null;
 }
@@ -655,7 +656,12 @@ const BpmnEditor = forwardRef<BpmnEditorRef, BpmnEditorInternalProps>(
       } else if (diagramType === 'dmn') {
         diagramModeler = new DmnModeler({
           moddleExtensions: dmnModdle,
-          decisionTable: fileLanguages(),
+          decisionTable: {
+            additionalModules: [
+              ...fileLanguages().additionalModules,
+              KeepVendorContentModule,
+            ],
+          },
           literalExpression: fileLanguages(),
           container: `#${canvasId}`,
           drd: {
@@ -927,15 +933,12 @@ const BpmnEditor = forwardRef<BpmnEditorRef, BpmnEditorInternalProps>(
           if (diagramType === 'dmn') {
             if (cancelled) return;
             allowGenericExtensions(modeler.getDefinitions());
-            // DMN 1.1 and 1.2 files are migrated to 1.3 by dmn-js, as before.
-            if (dmnFormat(xmlToImport)) {
-              const { xml } = await modeler.saveXML({ format: true });
-              if (cancelled) return;
-              if (warnings.length || !dmnRoundTrips(xmlToImport, xml)) {
-                dmnStateRef.current = 'readonly';
-                callbacksRef.current.onDmnReadOnly?.(xmlToImport);
-                return;
-              }
+            const { xml } = await modeler.saveXML({ format: true });
+            if (cancelled) return;
+            if (warnings.length || !dmnRoundTrips(xmlToImport, xml)) {
+              dmnStateRef.current = 'readonly';
+              callbacksRef.current.onDmnReadOnly?.(xmlToImport);
+              return;
             }
             dmnStateRef.current = 'editable';
             return;
@@ -944,7 +947,7 @@ const BpmnEditor = forwardRef<BpmnEditorRef, BpmnEditorInternalProps>(
         })
         .catch((error: any) => {
           console.error('Failed to import diagram XML:', error);
-          // A DMN file the editor cannot open is shown read-only.
+          // A DMN file the editor cannot open, such as DMN 1.1 or 1.2, is shown read-only.
           if (diagramType === 'dmn' && !cancelled) {
             dmnStateRef.current = 'readonly';
             callbacksRef.current.onDmnReadOnly?.(xmlToImport);
