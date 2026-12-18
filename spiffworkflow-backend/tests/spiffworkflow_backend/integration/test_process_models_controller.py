@@ -20,7 +20,6 @@ from spiffworkflow_backend.services.process_model_service import ProcessModelSer
 from spiffworkflow_backend.services.spec_file_service import SpecFileService
 from tests.spiffworkflow_backend.helpers.base_test import BaseTest
 from tests.spiffworkflow_backend.helpers.test_data import load_test_spec
-from tests.spiffworkflow_backend.unit.test_feel_dmn import policy_dmn
 
 
 class TestProcessModelsController(BaseTest):
@@ -73,14 +72,14 @@ class TestProcessModelsController(BaseTest):
             "NotAuthorizedError: You are not authorized to use one or more processes as a called element"
         )
 
-    @pytest.mark.parametrize("other_file", [None, "other.bpmn", "legacy.dmn"])
+    @pytest.mark.parametrize("has_other_file", [False, True])
     def test_saving_existing_bpmn_refreshes_message_usage(
         self,
         app: Flask,
         client: TestClient,
         with_db_and_bpmn_file_cleanup: None,
         with_super_admin_user: UserModel,
-        other_file: str | None,
+        has_other_file: bool,
     ) -> None:
         self.create_process_group("test_group")
         file_name = "message_start_event.bpmn"
@@ -102,12 +101,9 @@ class TestProcessModelsController(BaseTest):
             ]
         )
         db.session.commit()
-        if other_file == "other.bpmn":
+        if has_other_file:
             other = original.replace(b"Process_message_start", b"Other_process")
-            SpecFileService.update_file(model, other_file, other)
-        elif other_file == "legacy.dmn":
-            legacy = policy_dmn().replace("<definitions ", '<definitions editorAttribute="old" ')
-            SpecFileService.write_file_data_to_system(SpecFileService.full_file_path(model, other_file), legacy.encode())
+            SpecFileService.update_file(model, "other.bpmn", other)
         DataSetupService.refresh_single_process_model_cache(model.id)
         assert MessageModel.query.filter_by(identifier=old_id).one().process_model_identifiers == [model.id]
         assert not MessageModel.query.filter_by(identifier=new_id).one().process_model_identifiers
@@ -128,13 +124,14 @@ class TestProcessModelsController(BaseTest):
         assert response.status_code == 200
         usage = {message["identifier"]: message["process_model_identifiers"] for message in response.json()["messages"]}
         assert usage[new_id] == [model.id]
-        expected_old_usage = [model.id] if other_file == "other.bpmn" else []
-        assert usage[old_id] == expected_old_usage
+        assert usage[old_id] == ([model.id] if has_other_file else [])
         assert SpecFileService.get_data(model, file_name) == updated
         # A full startup-style rebuild must agree with the incremental save path.
         DataSetupService.refresh_process_model_caches()
         assert MessageModel.query.filter_by(identifier=new_id).one().process_model_identifiers == [model.id]
-        assert MessageModel.query.filter_by(identifier=old_id).one().process_model_identifiers == expected_old_usage
+        assert MessageModel.query.filter_by(identifier=old_id).one().process_model_identifiers == (
+            [model.id] if has_other_file else []
+        )
 
     def test_saving_bpmn_with_unparseable_sibling_preserves_usage_and_reports_refresh_failure(
         self,

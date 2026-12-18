@@ -243,7 +243,7 @@ def process_model_show(
             try:
                 refs = SpecFileService.get_references_for_file(file, process_model)
                 file.references = refs
-            except (ValidationException, XMLSyntaxError, ProcessModelFileInvalidError) as exception:
+            except (ValidationException, XMLSyntaxError) as exception:
                 file.references = [{"identifier": f"ERROR: {exception.__class__.__name__}", "display_name": str(exception)}]  # type: ignore
 
     process_model.parent_groups = ProcessModelService.get_parent_group_array(process_model.id)

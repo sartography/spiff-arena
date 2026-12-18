@@ -31,7 +31,6 @@ from spiffworkflow_backend.models.process_instance import ProcessInstanceModel
 from spiffworkflow_backend.models.script_attributes_context import ScriptAttributesContext
 from spiffworkflow_backend.scripts.script import Script
 from spiffworkflow_backend.services.custom_parser import MyCustomParser
-from spiffworkflow_backend.services.dmn import decision_message
 from spiffworkflow_backend.services.jinja_service import JinjaHelpers
 from spiffworkflow_backend.services.process_instance_script_engine import CustomScriptEngineEnvironment
 from spiffworkflow_backend.services.process_model_service import ProcessModelService
@@ -528,8 +527,6 @@ class ProcessModelTestRunner:
         return os.path.relpath(bpmn_file, start=self.process_model_directory_path)
 
     def _exception_to_test_case_error_details(self, exception: Exception | WorkflowTaskException) -> TestCaseErrorDetails:
-        if diagnostic := decision_message(exception):
-            return TestCaseErrorDetails(error_messages=[diagnostic])
         error_messages = str(exception).split("\n")
         test_case_error_details = TestCaseErrorDetails(error_messages=error_messages)
         if isinstance(exception, WorkflowTaskException):

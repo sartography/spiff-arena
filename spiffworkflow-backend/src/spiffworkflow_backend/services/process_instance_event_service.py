@@ -12,9 +12,6 @@ from spiffworkflow_backend.models.process_instance_event import ProcessInstanceE
 from spiffworkflow_backend.models.process_instance_migration_detail import ProcessInstanceMigrationDetailDict
 from spiffworkflow_backend.models.process_instance_migration_detail import ProcessInstanceMigrationDetailModel
 from spiffworkflow_backend.models.user import UserModel
-from spiffworkflow_backend.services.dmn import DecisionError
-from spiffworkflow_backend.services.dmn import decision_message
-from spiffworkflow_backend.services.dmn_trace import decision_trace
 from spiffworkflow_backend.services.logging_service import LoggingService
 
 
@@ -45,9 +42,6 @@ class ProcessInstanceEventService:
         if task_guid:
             process_instance_event.task_guid = task_guid
 
-        # A transient run has no instance ID for an event, error details or a retained trace.
-        if process_instance.persistence_level == "none":
-            add_to_db_session = False
         if add_to_db_session:
             db.session.add(process_instance_event)
 
@@ -55,12 +49,9 @@ class ProcessInstanceEventService:
 
         process_instance_error_detail = None
         if exception is not None:
-            diagnostic = decision_message(exception)
-            stacktrace = [] if diagnostic else traceback.format_exc().split("\n")
-            if isinstance(exception, DecisionError) and exception.frames and add_to_db_session:
-                decision_trace(process_instance_event, exception.frames)
+            stacktrace = traceback.format_exc().split("\n")
             # Truncate to avoid database errors on large values. We observed that text in mysql is 65K.
-            message = (diagnostic or str(exception))[0:1023]
+            message = str(exception)[0:1023]
 
             task_line_number = None
             task_line_contents = None
@@ -68,11 +59,8 @@ class ProcessInstanceEventService:
             task_offset = None
 
             # Avoid importing ApiError here: ApiError imports TaskService, which imports this service.
-            if not diagnostic and (
-                isinstance(exception, WorkflowTaskException)
-                or (
-                    exception.__class__.__name__ == "ApiError" and exception.error_code == "task_error"  # type: ignore
-                )
+            if isinstance(exception, WorkflowTaskException) or (
+                exception.__class__.__name__ == "ApiError" and exception.error_code == "task_error"  # type: ignore
             ):
                 task_line_number = exception.line_number  # type: ignore
                 error_line = exception.error_line  # type: ignore

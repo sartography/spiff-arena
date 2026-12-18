@@ -9,7 +9,6 @@ from typing import Any
 
 from flask import current_app
 from lxml import etree  # type: ignore
-from SpiffWorkflow.bpmn.parser.ValidationException import ValidationException  # type: ignore
 
 from spiffworkflow_backend.exceptions.error import NotAuthorizedError
 from spiffworkflow_backend.models.db import db
@@ -52,23 +51,11 @@ class SpecFileService(FileSystemService):
     @staticmethod
     def get_references_for_process(
         process_model_info: ProcessModelInfo,
-        *,
-        dmn_failures: list[tuple[str, str]] | None = None,
     ) -> list[Reference]:
-        """Collect metadata from stored files. Saves and workflow starts validate each decision separately."""
         files = FileSystemService.get_files(process_model_info)
         references = []
         for file in files:
-            try:
-                references.extend(SpecFileService.get_references_for_file(file, process_model_info))
-            except ProcessModelFileInvalidError as exc:
-                if file.type != FileType.dmn.value:
-                    raise
-                # An old decision can fail today's schema without changing the model's BPMN references.
-                location = f"{process_model_info.id}/{file.name}"
-                current_app.logger.warning("Skipping decision references for %s: %s", location, exc)
-                if dmn_failures is not None:
-                    dmn_failures.append((location, str(exc)))
+            references.extend(SpecFileService.get_references_for_file(file, process_model_info))
         return references
 
     @classmethod
@@ -120,10 +107,7 @@ class SpecFileService(FileSystemService):
             # to check permissions for call activities
             parser.get_process_dependencies()
         elif file_type.value == FileType.dmn.value:
-            try:
-                parser.add_dmn_str(binary_data, filename=file_name)
-            except ValidationException as exc:
-                raise ProcessModelFileInvalidError(exc.args[0]) from None
+            parser.add_dmn_xml(ProcessModelService.get_etree_from_xml_bytes(binary_data))
             sub_parsers = list(parser.dmn_parsers.values())
             parser_type = "decision"
         else:
@@ -239,6 +223,15 @@ class SpecFileService(FileSystemService):
                 raise ProcessModelFileInvalidError(f"Received error trying to parse bpmn xml: {str(exception)}") from exception
 
     @classmethod
+    def validate_dmn_xml(cls, file_name: str, binary_data: bytes) -> None:
+        """Check a DMN file before it is written: the schema for its DMN version, and no DTD or external resource."""
+        if FileSystemService.file_type(file_name).value == FileType.dmn.value:
+            try:
+                MyCustomParser().add_dmn_str(binary_data, filename=file_name)
+            except Exception as exception:
+                raise ProcessModelFileInvalidError(f"Received error trying to parse dmn xml: {str(exception)}") from exception
+
+    @classmethod
     def update_file(
         cls,
         process_model_info: ProcessModelInfo,
@@ -251,6 +244,7 @@ class SpecFileService(FileSystemService):
         # resolve the path first so an invalid file name fails before any cache or database changes
         full_file_path = cls.full_file_path(process_model_info, file_name)
         cls.validate_bpmn_xml(file_name, binary_data)
+        cls.validate_dmn_xml(file_name, binary_data)
 
         references = cls.get_references_for_file_contents(process_model_info, file_name, binary_data)
         primary_process_ref = next(

@@ -15,16 +15,11 @@ from spiffworkflow_backend.models.file import FileType
 from spiffworkflow_backend.models.process_model import ProcessModelInfo
 from spiffworkflow_backend.models.reference_cache import ReferenceCacheModel
 from spiffworkflow_backend.services.custom_parser import MyCustomParser
-from spiffworkflow_backend.services.dmn import DecisionValidationError
 from spiffworkflow_backend.services.file_system_service import FileSystemService
 from spiffworkflow_backend.services.process_model_service import ProcessModelService
 from spiffworkflow_backend.services.spec_file_service import SpecFileService
 
 IdToBpmnProcessSpecMapping = NewType("IdToBpmnProcessSpecMapping", dict[str, BpmnProcessSpec])
-
-
-class InvalidDecisionModelError(ApiError):
-    """A DMN definition failed validation before a process instance could start."""
 
 
 class WorkflowSpecService:
@@ -58,30 +53,29 @@ class WorkflowSpecService:
         explicitly enable discovery of additional called-process dependencies.
         """
         parser = MyCustomParser()
-        try:
-            for filename, file_type, data in files:
-                try:
-                    if file_type == FileType.bpmn.value:
-                        bpmn: etree.Element = ProcessModelService.get_etree_from_xml_bytes(data)
-                        parser.add_bpmn_xml(bpmn, filename=filename)
-                    elif file_type == FileType.dmn.value:
-                        parser.add_dmn_str(data, filename=filename)
-                except XMLSyntaxError as exception:
-                    raise ApiError.from_invalid_xml(filename, exception) from exception
-            if process_id is None or process_id == "":
-                raise ApiError(
-                    error_code="no_primary_bpmn_error",
-                    message=f"There is no primary BPMN process id defined for process_model {process_model_identifier}",
-                )
-            if resolve_repository_dependencies:
-                cls.update_spiff_parser_with_all_process_dependency_files(parser)
+        for filename, file_type, data in files:
+            try:
+                if file_type == FileType.bpmn.value:
+                    bpmn: etree.Element = ProcessModelService.get_etree_from_xml_bytes(data)
+                    parser.add_bpmn_xml(bpmn, filename=filename)
+                elif file_type == FileType.dmn.value:
+                    dmn: etree.Element = ProcessModelService.get_etree_from_xml_bytes(data)
+                    parser.add_dmn_xml(dmn, filename=filename)
+            except XMLSyntaxError as exception:
+                raise ApiError.from_invalid_xml(filename, exception) from exception
+        if process_id is None or process_id == "":
+            raise ApiError(
+                error_code="no_primary_bpmn_error",
+                message=f"There is no primary BPMN process id defined for process_model {process_model_identifier}",
+            )
+        if resolve_repository_dependencies:
+            cls.update_spiff_parser_with_all_process_dependency_files(parser)
 
+        try:
             bpmn_process_spec = parser.get_spec(process_id)
 
             # returns a dict of {process_id: bpmn_process_spec}, otherwise known as an IdToBpmnProcessSpecMapping
             subprocesses = parser.get_subprocess_specs(process_id)
-        except DecisionValidationError as exc:
-            raise InvalidDecisionModelError("process_instance_validation_error", exc.args[0], file_name=exc.file_name) from None
         except ValidationException as ve:
             raise ApiError(
                 error_code="process_instance_validation_error",
@@ -153,24 +147,14 @@ class WorkflowSpecService:
     def backfill_missing_spec_reference_records(
         bpmn_process_identifier: str,
     ) -> str | None:
-        # Discover the BPMN source first. The dependency loader validates its DMN
-        # files and must be able to report an invalid decision to the scheduler.
-        for process_model in ProcessModelService.get_process_models(recursive=True):
+        process_models = ProcessModelService.get_process_models(recursive=True)
+        for process_model in process_models:
             try:
-                files = FileSystemService.get_files(process_model)
-            except (ApiError, OSError):
-                current_app.logger.warning("Cannot list files for model %s", process_model.id)
-                continue
-            for file in files:
-                if file.type != FileType.bpmn.value:
-                    continue
-                try:
-                    references = SpecFileService.get_references_for_file(file, process_model)
-                except (ValidationException, XMLSyntaxError, ApiError, OSError, ValueError):
-                    current_app.logger.warning("Cannot parse BPMN file %s in model %s", file.name, process_model.id)
-                    continue
-                for ref in references:
-                    if ref.type == "process" and ref.identifier == bpmn_process_identifier:
-                        SpecFileService.update_process_cache(ref)
-                        return FileSystemService.full_file_path(process_model, ref.file_name)
+                refs = SpecFileService.reference_map(SpecFileService.get_references_for_process(process_model))
+                bpmn_process_identifiers = refs.keys()
+                if bpmn_process_identifier in bpmn_process_identifiers:
+                    SpecFileService.update_process_cache(refs[bpmn_process_identifier])
+                    return FileSystemService.full_path_to_process_model_file(process_model)
+            except Exception:
+                current_app.logger.warning("Failed to parse process ", process_model.id)
         return None

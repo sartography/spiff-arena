@@ -31,7 +31,6 @@ from spiffworkflow_backend.services.process_instance_service import ProcessInsta
 from spiffworkflow_backend.services.process_model_schedule_service import ProcessModelScheduleService
 from spiffworkflow_backend.services.process_model_service import ProcessModelService
 from spiffworkflow_backend.services.user_service import UserService
-from spiffworkflow_backend.services.workflow_spec_service import InvalidDecisionModelError
 
 # A process instance whose lock goes stale this many times within the window is put into error.
 MAX_STALE_LOCK_STRIKES = 3
@@ -104,36 +103,20 @@ class BackgroundProcessingService:
             for schedule in due
         ]
         for schedule_id, identifier, due_at, expression, next_run_at in runs:
-            # The system user and repository definitions can commit during initialization.
-            # Prepare them before touching the timer. The instance and queue entry stay pending
-            # until the conditional update below commits them together with the next run time.
             try:
-                process_instance = cls._start_scheduled_process_model_run(identifier, due_at)
-                db.session.flush()
-            except InvalidDecisionModelError as error:
-                db.session.rollback()
-                current_app.logger.warning("Cannot start scheduled model '%s'. %s", identifier, error)
-                continue
-            except Exception:
-                # As before, other initialization failures miss this run time.
-                db.session.rollback()
-                current_app.logger.exception("Failed to start the scheduled run of '%s'", identifier)
-                process_instance = None
-
-            try:
-                # A commit expires the instance, which could then be deleted before it is queued.
-                process_instance_id = process_instance.id if process_instance is not None else None
                 if not cls._claim_scheduled_run(schedule_id, identifier, due_at, expression, next_run_at, now):
                     continue
+                process_instance = cls._start_scheduled_process_model_run(identifier, due_at)
+                db.session.flush()
+                # Read before the commit expires the instance, which could then be deleted before it is queued.
+                process_instance_id = process_instance.id if process_instance is not None else None
+                db.session.commit()
             except Exception:
+                # This run time is missed; the other schedules go on.
+                current_app.logger.exception(f"Failed to start the scheduled run of '{identifier}'")
                 db.session.rollback()
-                current_app.logger.exception("Failed to commit the scheduled run of '%s'", identifier)
                 continue
             if process_instance is not None and process_instance_id is not None:
-                run_at = datetime.fromtimestamp(due_at or 0, UTC).isoformat()
-                current_app.logger.info(
-                    "Started process instance %s of '%s' for its run at %s.", process_instance_id, identifier, run_at
-                )
                 cls._queue_scheduled_process_instance(process_instance, process_instance_id)
 
     @classmethod
@@ -159,7 +142,7 @@ class BackgroundProcessingService:
         next_run_at: int | None,
         now: int,
     ) -> bool:
-        """Commit this run and its next scheduled time, or discard the pending instance if the claim fails.
+        """Move the schedule past this run time, unless another scheduler already did; True if this one did.
 
         Every app process may run a scheduler, so this conditional update decides which one starts the run. It also
         requires the timer expression that next_run_at was computed from, and the model identifier the run starts: if a
@@ -171,15 +154,12 @@ class BackgroundProcessingService:
             {"next_run_at_in_seconds": next_run_at, "updated_at_in_seconds": now},
             synchronize_session=False,
         )
-        if claimed != 1:
-            db.session.rollback()
-            return False
         db.session.commit()
-        return True
+        return bool(claimed == 1)
 
     @classmethod
     def _start_scheduled_process_model_run(cls, identifier: str, due_at: int | None) -> ProcessInstanceModel | None:
-        """Prepare an uncommitted process instance. Return None if the run is skipped."""
+        """Create the run's process instance; None if the run is skipped."""
         run_at = datetime.fromtimestamp(due_at or 0, UTC).isoformat()
         unfinished = ProcessInstanceModel.query.filter(
             ProcessInstanceModel.process_model_identifier == identifier,
@@ -205,6 +185,7 @@ class BackgroundProcessingService:
         if current_app.config["SPIFFWORKFLOW_BACKEND_PERMISSIONS_FILE_ABSOLUTE_PATH"]:
             AuthorizationService.import_permissions_from_yaml_file(user)
         process_instance, _ = ProcessInstanceService.create_process_instance(process_model, user, start_configuration=(0, 0, 0))
+        current_app.logger.info(f"Started process instance {process_instance.id} of '{identifier}' for its run at {run_at}.")
         return process_instance
 
     def remove_stale_locks(self) -> None:

@@ -8,11 +8,10 @@ from SpiffWorkflow.bpmn.serializer.default.task_spec import EventConverter  # ty
 from SpiffWorkflow.bpmn.serializer.workflow import BpmnWorkflowSerializer  # type: ignore
 from SpiffWorkflow.bpmn.specs.bpmn_process_spec import BpmnProcessSpec  # type: ignore
 from SpiffWorkflow.bpmn.workflow import BpmnWorkflow  # type: ignore
-from SpiffWorkflow.spiff.serializer.config import SPIFF_CONFIG as DEFAULT_SPIFF_CONFIG  # type: ignore
+from SpiffWorkflow.spiff.serializer.config import SPIFF_CONFIG  # type: ignore
 from SpiffWorkflow.spiff.serializer.task_spec import ServiceTaskConverter  # type: ignore
 from SpiffWorkflow.spiff.serializer.task_spec import StandardLoopTaskConverter
-from SpiffWorkflow.spiff.specs.defaults import BusinessRuleTask as SpiffBusinessRuleTask  # type: ignore
-from SpiffWorkflow.spiff.specs.defaults import ServiceTask
+from SpiffWorkflow.spiff.specs.defaults import ServiceTask  # type: ignore
 from SpiffWorkflow.spiff.specs.defaults import StandardLoopTask
 from sqlalchemy import and_
 from sqlalchemy.exc import OperationalError
@@ -32,8 +31,6 @@ from spiffworkflow_backend.models.bpmn_process_definition_relationship import Bp
 from spiffworkflow_backend.models.db import db
 from spiffworkflow_backend.models.task_definition import TaskDefinitionModel
 from spiffworkflow_backend.services.custom_service_task import CustomServiceTask
-from spiffworkflow_backend.services.dmn import BusinessRuleTask
-from spiffworkflow_backend.services.dmn import DecisionConverter
 from spiffworkflow_backend.services.file_system_service import FileSystemService
 from spiffworkflow_backend.services.process_model_service import ProcessModelService
 from spiffworkflow_backend.services.workflow_spec_service import IdToBpmnProcessSpecMapping
@@ -53,9 +50,6 @@ class CustomServiceTaskConverter(ServiceTaskConverter):  # type: ignore
         return dct
 
 
-SPIFF_CONFIG = DEFAULT_SPIFF_CONFIG.copy()
-SPIFF_CONFIG[BusinessRuleTask] = DecisionConverter
-del SPIFF_CONFIG[SpiffBusinessRuleTask]
 SPIFF_CONFIG[StandardLoopTask] = StandardLoopTaskConverter
 SPIFF_CONFIG[CustomServiceTask] = CustomServiceTaskConverter
 del SPIFF_CONFIG[ServiceTask]

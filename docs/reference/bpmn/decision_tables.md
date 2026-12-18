@@ -102,26 +102,9 @@ The `.recovery.xml` file contains your current canvas edits, including changes m
 
 Ed requires a separate reviewer approval for the exact caller, decision, DMN revision and output path. In this example, the path is `["score"]`. Ed and Arena both treat an undeclared file as Python. To start a new FEEL run in Ed, declare the language and obtain approval for that exact revision.
 
-### Importing a decision and resuming an instance
-
-Customers control and approve external uploads to their Arena instance.
-When you save or import a DMN file, Arena checks its original XML against the local schema for the declared DMN version.
-A DTD, a request for an external resource or a DMN `import` element prevents the import.
-If an editor adds an attribute the schema does not allow, remove that attribute before uploading the file again.
-
-Before an upgrade, check the DMN files in scheduled models and their called processes.
-A new run checks the files on disk, including files saved by older editors.
-If a DMN file fails validation, the model stays open for repair and the file has an `ERROR` reference.
-When Arena refreshes its cache, it skips the invalid file and keeps valid processes, message usage, timers and other decisions.
-The model cannot start until you correct the XML and save the file, even if the process does not use that decision.
-The scheduler checks the model again on its next poll.
-
-For backend integrations, pass the original bytes to `MyCustomParser.add_dmn_str` with the file name.
-Reserve `add_dmn_xml` for a trusted tree that has already passed these checks.
-A parsed tree can lose the original encoding or document type declaration.
-
-On resume, Arena reads the saved model with the XML safety checks.
-It skips the new-import schema check so that an older saved decision can still run with its original editor attributes.
+When you save, upload or import a DMN file, Arena checks it against the schema for its DMN version and reports the line of the first schema error.
+Arena refuses a file that has a DTD, refers to an external resource or contains a DMN `import` element, so it does not support DMN imports.
+Files that are already stored, including files synced through git, are not checked again.
 
 An instance keeps its saved DMN definition, execution profile and result key.
 If you edit a decision in a called process while an instance waits for input, that instance still uses the original decision.
@@ -134,33 +117,6 @@ Check the image and installed SpiffWorkflow version on the API, scheduler and wo
 
 To move one task to FEEL while others keep the Python version, copy the file, declare FEEL in the copy, give the copy's decision a new id such as `score_feel`, and point the task at that id.
 A Python Unique table uses the first rule that matches, but a FEEL one fails the task when two rules match, so check the copy for overlapping rules.
-
-(diagnosing-a-failed-decision)=
-
-### Diagnosing a failed decision
-
-Use the model, decision, row and column IDs in the error to locate the problem.
-Only the IDs available at the point of failure appear.
-Arena omits expressions and input values from the diagnostic.
-If FEEL or B-FEEL fails or is cancelled, the previous value of the result key stays in place.
-Arena does not retry the decision in Python.
-
-An embedding application can register a callable in `app.extensions["dmn_cancelled"]` on each executing service.
-It receives the running task ID as a string and returns true to cancel that task.
-Keep the check local and fast. The engine calls it during evaluation and before returning the result, including after restore.
-
-Arena stores no detailed DMN trace by default.
-To enable short-lived operator traces, configure a Redis result backend with
-`SPIFFWORKFLOW_BACKEND_CELERY_RESULT_BACKEND` and set `SPIFFWORKFLOW_BACKEND_DMN_TRACE_TTL_SECONDS`
-to a positive number of seconds on the API, scheduler and workers.
-Set `SPIFFWORKFLOW_BACKEND_DMN_TRACE_NAMESPACE` to a unique name for each installation.
-Use the same name on its API, scheduler and workers. Choose a new name when you clone an installation.
-If the name is missing or blank, Arena does not store or retrieve traces.
-A run with `persistence_level="none"` returns the decision error without saving an event or trace.
-
-Grant the operator [DMN trace access](../permission_url.md#dmn-traces) for the required model.
-The event error details then include engine function names and line numbers until the trace expires.
-The database keeps the ordinary diagnostic. If Redis is unavailable, the ordinary diagnostic remains available.
 
 ## Python Expressions in SpiffWorkflow DMN Tables
 

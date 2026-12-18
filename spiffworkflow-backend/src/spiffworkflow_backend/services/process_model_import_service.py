@@ -1,4 +1,5 @@
 import json
+import os
 import re
 import time
 from dataclasses import dataclass
@@ -8,13 +9,12 @@ from typing import cast
 import requests
 from flask import current_app
 from lxml import etree  # type: ignore
-from SpiffWorkflow.bpmn.parser.ValidationException import ValidationException  # type: ignore
 
 from spiffworkflow_backend.exceptions.api_error import ApiError
 from spiffworkflow_backend.models.process_group import ProcessGroup
 from spiffworkflow_backend.models.process_model import ProcessModelInfo
-from spiffworkflow_backend.services.custom_parser import MyCustomParser
 from spiffworkflow_backend.services.process_model_service import ProcessModelService
+from spiffworkflow_backend.services.spec_file_service import ProcessModelFileInvalidError
 from spiffworkflow_backend.services.spec_file_service import SpecFileService
 
 
@@ -57,13 +57,12 @@ class InvalidFilestorePackageError(ImportError):
 class ProcessModelImportService:
     @staticmethod
     def _validate_decisions(files: dict[str, bytes]) -> None:
-        # Reject an invalid package before creating groups or replacing any of its files.
+        # Check every DMN file before creating groups or writing any files, so a bad file cannot leave a partial import.
         for path, contents in files.items():
-            if path.lower().endswith(".dmn"):
-                try:
-                    MyCustomParser().add_dmn_str(contents, filename=path)
-                except ValidationException as exc:
-                    raise ApiError("process_model_file_invalid", exc.args[0], file_name=path) from None
+            try:
+                SpecFileService.validate_dmn_xml(os.path.basename(path), contents)
+            except ProcessModelFileInvalidError as exception:
+                raise ApiError("process_model_file_invalid", str(exception), file_name=path) from exception
 
     @classmethod
     def import_filestore_file_update(cls, payload: dict[str, Any], process_group_id: str) -> list[ProcessModelInfo]:

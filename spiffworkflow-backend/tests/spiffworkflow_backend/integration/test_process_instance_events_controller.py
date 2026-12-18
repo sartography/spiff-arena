@@ -1,11 +1,13 @@
 from flask.app import Flask
 from starlette.testclient import TestClient
 
+from spiffworkflow_backend.models.db import db
 from spiffworkflow_backend.models.process_instance import ProcessInstanceModel
 from spiffworkflow_backend.models.process_instance_event import ProcessInstanceEventType
 from spiffworkflow_backend.models.user import UserModel
 from spiffworkflow_backend.services.process_instance_event_service import ProcessInstanceEventService
 from tests.spiffworkflow_backend.helpers.base_test import BaseTest
+from tests.spiffworkflow_backend.helpers.test_data import load_test_spec
 
 
 class TestProcessInstanceEventsController(BaseTest):
@@ -60,3 +62,24 @@ class TestProcessInstanceEventsController(BaseTest):
             assert events[ii]["target_git_revision"] == f"rev{ii + 1}"
             assert events[ii]["target_bpmn_process_hash"] == f"hash{ii + 1}"
             assert events[ii]["username"] == with_super_admin_user.username
+
+    def test_error_details_must_belong_to_the_instance_in_the_url(
+        self,
+        app: Flask,
+        client: TestClient,
+        with_db_and_bpmn_file_cleanup: None,
+        with_super_admin_user: UserModel,
+    ) -> None:
+        process_model = load_test_spec("test_group/hello_world", process_model_source_directory="hello_world")
+        failed = self.create_process_instance_from_process_model(process_model)
+        other = self.create_process_instance_from_process_model(process_model)
+        event, _ = ProcessInstanceEventService.add_event_to_process_instance(
+            failed, ProcessInstanceEventType.task_failed.value, exception=ValueError("failure in another instance")
+        )
+        db.session.commit()
+        url = f"/v1.0/event-error-details/{process_model.modified_process_model_identifier()}"
+        headers = self.logged_in_headers(with_super_admin_user)
+        assert client.get(f"{url}/{failed.id}/{event.id}", headers=headers).status_code == 200
+        response = client.get(f"{url}/{other.id}/{event.id}", headers=headers)
+        assert response.status_code == 400
+        assert response.json()["error_code"] == "process_instance_event_cannot_be_found"

@@ -22,7 +22,6 @@ from spiffworkflow_backend.models.process_instance import ProcessInstanceStatus
 from spiffworkflow_backend.models.process_instance_queue import ProcessInstanceQueueModel
 from spiffworkflow_backend.models.process_model import ProcessModelInfo
 from spiffworkflow_backend.models.process_model_schedule import ProcessModelScheduleModel
-from spiffworkflow_backend.models.reference_cache import ReferenceCacheModel
 from spiffworkflow_backend.models.user import SPIFF_SYSTEM_USER
 from spiffworkflow_backend.models.user import UserModel
 from spiffworkflow_backend.services.authorization_service import AuthorizationService
@@ -35,12 +34,8 @@ from spiffworkflow_backend.services.process_model_schedule_service import Proces
 from spiffworkflow_backend.services.process_model_schedule_service import ProcessModelScheduleService
 from spiffworkflow_backend.services.process_model_service import ProcessModelService
 from spiffworkflow_backend.services.spec_file_service import SpecFileService
-from spiffworkflow_backend.services.workflow_spec_service import InvalidDecisionModelError
 from tests.spiffworkflow_backend.helpers.base_test import BaseTest
 from tests.spiffworkflow_backend.helpers.test_data import load_test_spec
-from tests.spiffworkflow_backend.unit.test_feel_dmn import policy_dmn
-from tests.spiffworkflow_backend.unit.test_feel_dmn import process_bpmn
-from tests.spiffworkflow_backend.unit.test_feel_dmn import rule_task
 
 HOUR = 3600
 # The fixture's timer; runs fall on the hour.
@@ -135,159 +130,6 @@ class TestProcessModelSchedules(BaseTest):
             assert len(self._instances(process_model)) == expected_instances
         next_run_at = self._schedule(process_model).next_run_at_in_seconds
         assert next_run_at is not None and next_run_at > round(time.time())
-
-    def test_full_refresh_registers_a_new_timer_beside_an_invalid_decision(
-        self, app: Flask, with_db_and_bpmn_file_cleanup: None, caplog: pytest.LogCaptureFixture
-    ) -> None:
-        model = load_test_spec(CYCLE_MODEL, **CYCLE_FILES)
-        SpecFileService.update_file(model, "valid.dmn", policy_dmn(decision_id="other", namespace="urn:other").encode())
-        SpecFileService.update_file(model, "legacy.dmn", policy_dmn().encode())
-        legacy = policy_dmn().replace("<definitions ", '<definitions editorAttribute="ruleCanary" ')
-        SpecFileService.write_file_data_to_system(SpecFileService.full_file_path(model, "legacy.dmn"), legacy.encode())
-        assert ProcessModelScheduleModel.query.count() == 0
-
-        failures = DataSetupService.refresh_process_model_caches()
-
-        refs = ReferenceCacheModel.basic_query().filter_by(relative_location=model.id).all()
-        assert {(ref.type, ref.identifier) for ref in refs} == {("process", "cycle_timer"), ("decision", "other")}
-        assert self._schedule(model).bpmn_timer_expression == TIMER
-        ((location, error),) = failures
-        assert location == f"{model.id}/legacy.dmn"
-        assert "Invalid DMN document" in error
-
-        self._make_due(model)
-        due = self._schedule(model).next_run_at_in_seconds
-        BackgroundProcessingService.do_start_scheduled_process_model_runs()
-        assert not self._instances(model)
-        assert self._schedule(model).next_run_at_in_seconds == due
-        assert "ruleCanary" not in error
-        assert "ruleCanary" not in caplog.text
-
-        SpecFileService.update_file(model, "legacy.dmn", policy_dmn().encode())
-        assert DataSetupService.refresh_process_model_caches() == []
-        assert ReferenceCacheModel.basic_query().filter_by(type="decision", identifier="score").one().file_name == "legacy.dmn"
-        BackgroundProcessingService.do_start_scheduled_process_model_runs()
-        assert len(self._instances(model)) == 1
-
-    def test_invalid_stored_decision_keeps_the_run_due_until_repaired(
-        self, app: Flask, with_db_and_bpmn_file_cleanup: None, frozen_clock: None
-    ) -> None:
-        model = self._load_cycle_model()
-        other = self._load_second_model()
-        self._make_due(model, NOW - 2)
-        self._make_due(other, NOW - 1)
-        legacy = policy_dmn().replace("<definitions ", '<definitions editorAttribute="old" ')
-        SpecFileService.write_file_data_to_system(SpecFileService.full_file_path(model, "legacy.dmn"), legacy.encode())
-
-        BackgroundProcessingService.do_start_scheduled_process_model_runs()
-
-        assert not self._instances(model)
-        assert self._schedule(model).next_run_at_in_seconds == NOW - 2
-        assert len(self._instances(other)) == 1
-
-        SpecFileService.update_file(model, "legacy.dmn", policy_dmn().encode())
-        BackgroundProcessingService.do_start_scheduled_process_model_runs()
-        BackgroundProcessingService.do_start_scheduled_process_model_runs()
-        assert len(self._instances(model)) == 1
-        assert self._schedule(model).next_run_at_in_seconds == NEXT_HOUR
-
-    @pytest.mark.parametrize("cached", [False, True])
-    def test_invalid_decision_in_called_model_keeps_run_due(
-        self, app: Flask, with_db_and_bpmn_file_cleanup: None, frozen_clock: None, cached: bool, caplog: pytest.LogCaptureFixture
-    ) -> None:
-        child = load_test_spec("test_group/feel_dmn", process_model_source_directory="feel_dmn")
-        # The called process is in a different file from the model's primary process.
-        called = process_bpmn(("rule", rule_task("rule")), process_id="calculate_score")
-        SpecFileService.update_file(child, "calculate.bpmn", called)
-        model = self._load_cycle_model()
-        caller = process_bpmn(("call", '<callActivity id="call" calledElement="calculate_score"/>'), process_id="cycle_timer")
-        timer = f'<startEvent id="start"><timerEventDefinition><timeCycle>{TIMER}</timeCycle></timerEventDefinition></startEvent>'
-        SpecFileService.update_file(model, "cycle_timer.bpmn", caller.replace(b'<startEvent id="start"/>', timer.encode()))
-        if not cached:
-            SpecFileService.clear_caches_for_item(file_name="calculate.bpmn", process_model_info=child)
-        legacy = policy_dmn().replace("<definitions ", '<definitions editorAttribute="ruleCanary" ')
-        SpecFileService.write_file_data_to_system(SpecFileService.full_file_path(child, "policy.dmn"), legacy.encode())
-        self._make_due(model, NOW - 1)
-        query = ReferenceCacheModel.basic_query().filter_by(identifier="calculate_score", type="process")
-        assert bool(query.first()) == cached
-
-        BackgroundProcessingService.do_start_scheduled_process_model_runs()
-
-        assert not self._instances(model)
-        assert self._schedule(model).next_run_at_in_seconds == NOW - 1
-        assert "Invalid DMN document" in caplog.text and "policy.dmn" in caplog.text
-        assert "ruleCanary" not in caplog.text
-
-        SpecFileService.update_file(child, "policy.dmn", policy_dmn().encode())
-        BackgroundProcessingService.do_start_scheduled_process_model_runs()
-        BackgroundProcessingService.do_start_scheduled_process_model_runs()
-        (instance,) = self._instances(model)
-        assert self._schedule(model).next_run_at_in_seconds == NEXT_HOUR
-        assert query.one().file_name == "calculate.bpmn"
-        assert self._run(instance).get_data()["score"] == 2
-
-    def test_interrupted_start_preserves_the_last_scheduled_run(
-        self, app: Flask, with_db_and_bpmn_file_cleanup: None, frozen_clock: None
-    ) -> None:
-        model = self._load_cycle_model()
-        self._schedule(model).max_runs = 1
-        self._make_due(model, FIXTURE_START)
-
-        with patch.object(BackgroundProcessingService, "_start_scheduled_process_model_run", side_effect=SystemExit):
-            with pytest.raises(SystemExit):
-                BackgroundProcessingService.do_start_scheduled_process_model_runs()
-        db.session.rollback()  # Discard any work that was not committed before the interruption.
-        assert self._schedule(model).next_run_at_in_seconds == FIXTURE_START
-        assert not self._instances(model)
-
-        BackgroundProcessingService.do_start_scheduled_process_model_runs()
-        assert len(self._instances(model)) == 1
-        assert self._schedule(model).next_run_at_in_seconds is None
-
-    def test_move_during_decision_validation_keeps_the_run_due(
-        self, app: Flask, with_db_and_bpmn_file_cleanup: None, frozen_clock: None
-    ) -> None:
-        model = self._load_cycle_model()
-        self._make_due(model, NOW - 1)
-        moved = "test_group/moved"
-
-        def move_then_fail(identifier: str, due_at: int | None) -> None:
-            ProcessModelScheduleService.move_schedules(identifier, moved)
-            raise InvalidDecisionModelError("process_instance_validation_error", "Invalid DMN document.")
-
-        with patch.object(BackgroundProcessingService, "_start_scheduled_process_model_run", side_effect=move_then_fail):
-            BackgroundProcessingService.do_start_scheduled_process_model_runs()
-
-        assert self._schedule(moved).next_run_at_in_seconds == NOW - 1
-        assert not self._instances(model)
-
-    def test_failed_decision_validation_does_not_undo_a_later_claim(
-        self, app: Flask, with_db_and_bpmn_file_cleanup: None, frozen_clock: None
-    ) -> None:
-        model = self._load_cycle_model()
-        self._make_due(model)
-
-        def later_claim(identifier: str, due_at: int | None) -> None:
-            schedule = self._schedule(identifier)
-            schedule.next_run_at_in_seconds = NEXT_HOUR + HOUR
-            db.session.commit()
-            raise InvalidDecisionModelError("process_instance_validation_error", "Invalid DMN document.")
-
-        with patch.object(BackgroundProcessingService, "_start_scheduled_process_model_run", side_effect=later_claim):
-            BackgroundProcessingService.do_start_scheduled_process_model_runs()
-
-        assert self._schedule(model).next_run_at_in_seconds == NEXT_HOUR + HOUR
-        assert not self._instances(model)
-
-    def test_unrelated_start_failure_still_skips_the_run(
-        self, app: Flask, with_db_and_bpmn_file_cleanup: None, frozen_clock: None
-    ) -> None:
-        model = self._load_cycle_model()
-        self._make_due(model)
-        with patch.object(BackgroundProcessingService, "_start_scheduled_process_model_run", side_effect=RuntimeError):
-            BackgroundProcessingService.do_start_scheduled_process_model_runs()
-        assert not self._instances(model)
-        assert self._schedule(model).next_run_at_in_seconds == NEXT_HOUR
 
     def test_a_started_run_is_queued_for_celery_and_a_skipped_one_is_not(
         self, app: Flask, with_db_and_bpmn_file_cleanup: None
@@ -451,20 +293,14 @@ class TestProcessModelSchedules(BaseTest):
                 )
             return process_instance
 
-        with (
-            patch.object(
-                BackgroundProcessingService,
-                "_start_scheduled_process_model_run",
-                side_effect=start_and_let_another_scheduler_claim_the_second,
-            ),
-            patch(QUEUE_FUNCTION) as queue,
+        with patch.object(
+            BackgroundProcessingService,
+            "_start_scheduled_process_model_run",
+            side_effect=start_and_let_another_scheduler_claim_the_second,
         ):
             BackgroundProcessingService.do_start_scheduled_process_model_runs()
 
-        (started,) = self._instances(first)
-        queue.assert_called_once_with(started)
-        assert not self._instances(second)
-        assert ProcessInstanceQueueModel.query.one().process_instance_id == started.id
+        assert (len(self._instances(first)), len(self._instances(second))) == (1, 0)
         assert self._schedule(second).next_run_at_in_seconds == NEXT_HOUR
 
     # Keeping the schedules in step with the model files

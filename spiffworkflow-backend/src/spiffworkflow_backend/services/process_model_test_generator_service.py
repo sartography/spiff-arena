@@ -1,8 +1,8 @@
 import copy
 
+from SpiffWorkflow.bpmn.serializer.workflow import BpmnWorkflowSerializer  # type: ignore
 from SpiffWorkflow.bpmn.specs.mixins import ServiceTaskMixin  # type: ignore
-
-from spiffworkflow_backend.services.bpmn_process_service import BpmnProcessService
+from SpiffWorkflow.spiff.serializer.config import SPIFF_CONFIG  # type: ignore
 
 
 class ProcessModelTestGeneratorService:
@@ -10,6 +10,9 @@ class ProcessModelTestGeneratorService:
     def generate_test_from_process_instance_dict(
         cls, process_instance_dict: dict, test_case_identifier: str = "auto_generated_test_case"
     ) -> dict:
+        wf_spec_converter = BpmnWorkflowSerializer.configure(SPIFF_CONFIG)
+        serializer = BpmnWorkflowSerializer(wf_spec_converter)
+
         # Build a mapping of task guid -> delta updates from the serialized dict.
         # The serializer already computes what data each task added vs its parent,
         # so we use that directly instead of deserializing and comparing parent/child data.
@@ -23,7 +26,7 @@ class ProcessModelTestGeneratorService:
                 task_deltas[guid] = delta.get("updates", {})
 
         process_instance_dict_copy = copy.deepcopy(process_instance_dict)
-        bpmn_process_instance = BpmnProcessService.serializer.from_dict(process_instance_dict_copy)
+        bpmn_process_instance = serializer.from_dict(process_instance_dict_copy)
 
         human_tasks = bpmn_process_instance.get_tasks(manual=True)
         service_tasks = bpmn_process_instance.get_tasks(spec_class=ServiceTaskMixin)

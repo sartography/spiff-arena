@@ -70,7 +70,6 @@ The schedule follows the model files: changes to the timer take effect when the 
 - Months and years become a fixed number of days, counted from the start time: `P1M` from January 31 repeats every 31 days. The interval must be a whole number of seconds.
 - A timer without a start time, such as `"R/PT8H"`, first runs one interval after the backend first reads it.
 - A run time is skipped while an earlier run is still queued, running, or waiting for a person or a timer. Errored, terminated and suspended runs do not hold it up. After the backend has been down, one run starts late for the run times it missed, and the rest are skipped.
-- If a DMN file fails validation before the instance starts, the run stays due. After you correct the file, the scheduler starts one run for the missed times on its next poll. Other schedules continue.
 - Only the primary process's start events count. It may have at most one cycle timer, and no start event without a trigger next to it, since a scheduled run would start from that one instead. Saving such a file is refused; if one arrives through git, the model is not scheduled and the backend logs why.
 - Starting the process model by hand runs it once, right away, and does not change the schedule.
 - Scheduled runs are started as `spiff_system_user` and have only the permissions the permissions file grants it. Grant scripts a scheduled model needs by name, since every scheduled model, and anyone who can edit one, gets them:
