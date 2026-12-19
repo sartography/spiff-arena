@@ -92,7 +92,6 @@
   "configured_retries": "Nastavené počty opakování",
   "diagram_download": "Stáhnout",
   "diagram_download_recovery": "Stáhnout kopii pro obnovení",
-  "diagram_retry_download_permission": "Znovu ověřit oprávnění ke stažení",
   "diagram_recovery_warning": "Kopie pro obnovení obsahuje vaše aktuální úpravy. Některá výsledková pole mohou chybět nebo být změněna. Před použitím zkontrolujte XML.",
   "diagram_errors_json_formatting": "Poskytnutý JSON obsahuje chybu formátování.",
   "diagram_errors_script_error_generic": "Při spouštění skriptu došlo k chybě. {{errorMessage}}",

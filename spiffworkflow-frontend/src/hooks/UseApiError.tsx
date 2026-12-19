@@ -5,7 +5,8 @@ import { useContext } from 'react';
 import { APIErrorContext } from '../contexts/APIErrorContext';
 
 function useAPIError() {
-  return useContext(APIErrorContext);
+  const { error, addError, removeError } = useContext(APIErrorContext);
+  return { error, addError, removeError };
 }
 
 export default useAPIError;

@@ -48,7 +48,6 @@ import UserService from '../services/UserService';
 import ReactDiagramEditor from '../components/ReactDiagramEditor';
 import ReactFormBuilder from '../components/ReactFormBuilder/ReactFormBuilder';
 import ProcessBreadcrumb from '../components/ProcessBreadcrumb';
-import { downloadFile } from '../helpers/downloadFile';
 import useAPIError from '../hooks/UseApiError';
 import {
   useBpmnEditorCallbacks,
@@ -79,7 +78,6 @@ import {
 } from '../helpers';
 import {
   ErrorForDisplay,
-  PermissionCheckResponseBody,
   PermissionsToCheck,
   ProcessFile,
   ProcessModel,
@@ -136,55 +134,6 @@ const errorLineField = StateField.define<DecorationSet>({
   },
   provide: (field) => EditorView.decorations.from(field),
 });
-
-function RecoveryDownload({ file, path }: { file: File; path: string }) {
-  const { t } = useTranslation();
-  const [action, setAction] = useState<'retry' | 'download' | 'pending' | null>(
-    null,
-  );
-  // The editor can still have the grant from when the file opened. Check the
-  // submitted path again before offering the copy and when it is requested.
-  const check = useCallback(
-    (button?: HTMLButtonElement) => {
-      setAction(button ? 'pending' : null);
-      HttpService.makeCallToBackend({
-        path: '/permissions-check',
-        httpMethod: 'POST',
-        postBody: { requests_to_check: { [path]: ['GET'] } },
-        successCallback: ({ results }: PermissionCheckResponseBody) => {
-          const permitted = results[path]?.GET === true;
-          setAction(permitted ? 'download' : null);
-          if (permitted && button?.isConnected) {
-            downloadFile(file);
-          }
-        },
-        failureCallback: () => setAction('retry'),
-        onUnauthorized: UserService.isPublicUser()
-          ? undefined
-          : () => setAction(null),
-      });
-    },
-    [file, path],
-  );
-  useEffect(() => {
-    check();
-  }, [check]);
-  if (action === 'retry') {
-    return (
-      <Button onClick={() => check()}>
-        {t('diagram_retry_download_permission')}
-      </Button>
-    );
-  }
-  return action ? (
-    <Button
-      disabled={action === 'pending'}
-      onClick={(event) => check(event.currentTarget)}
-    >
-      {t('diagram_download_recovery')}
-    </Button>
-  ) : null;
-}
 
 export default function ProcessModelEditDiagram() {
   const { t } = useTranslation();
@@ -346,10 +295,31 @@ export default function ProcessModelEditDiagram() {
     };
   }, []);
 
-  // Clear the old diagram before paint. A path alone cannot distinguish
-  // two visits to the same file while the first request is still in flight.
-  useLayoutEffect(() => {
+  // A path alone cannot distinguish two visits to the same diagram.
+  const requestForFile = ({
+    successCallback,
+    ...request
+  }: Parameters<typeof HttpService.makeCallToBackend>[0]) => {
     const visit = fileVisit.current;
+    const failed = (error: ErrorForDisplay) => {
+      if (visit === fileVisit.current) {
+        addError(error);
+      }
+    };
+    HttpService.makeCallToBackend({
+      ...request,
+      successCallback: (result: unknown) => {
+        if (visit === fileVisit.current) {
+          successCallback(result);
+        }
+      },
+      failureCallback: failed,
+      // Let the HTTP service sign public users out on a 403.
+      onUnauthorized: UserService.isPublicUser() ? undefined : failed,
+    });
+  };
+
+  useLayoutEffect(() => {
     setCallers([]);
     setProcessModel(null);
     setProcessModelFile(null);
@@ -359,31 +329,17 @@ export default function ProcessModelEditDiagram() {
     // Creating a file navigates to it. Keep that confirmation on the new page.
     setSavedFilePath((saved) => (saved === filePath ? saved : null));
 
-    const failed = (error: ErrorForDisplay) => {
-      if (visit === fileVisit.current) {
-        addError(error);
-      }
-    };
-    HttpService.makeCallToBackend({
+    requestForFile({
       path: `/${processModelPath}?include_file_references=true`,
-      successCallback: (result: ProcessModel) => {
-        if (visit === fileVisit.current) {
-          setProcessModel(result);
-        }
-      },
-      failureCallback: failed,
+      successCallback: setProcessModel,
     });
     if (filePath) {
-      HttpService.makeCallToBackend({
+      requestForFile({
         path: filePath,
         successCallback: (file: ProcessFile) => {
-          if (visit !== fileVisit.current) {
-            return;
-          }
           setProcessModelFile(file);
           setBpmnXmlForDiagramRendering(file.file_contents ?? null);
         },
-        failureCallback: failed,
       });
     }
     return () => {
@@ -541,16 +497,6 @@ export default function ProcessModelEditDiagram() {
     setProcessModelFileInvalidText('');
   };
 
-  const getProcessModelSpecs = () => {
-    HttpService.makeCallToBackend({
-      path: `/${processModelPath}/validate`,
-      failureCallback: (error: ErrorForDisplay) =>
-        // Validation covers the entire model, including its dependencies.
-        addError({ ...error, message: `${modelId} — ${error.message}` }),
-      successCallback: (_result: any) => {},
-    });
-  };
-
   const navigateToProcessModelFile = (file: ProcessFile) => {
     if (file.file_contents_hash) {
       setProcessModelFile(file);
@@ -562,6 +508,10 @@ export default function ProcessModelEditDiagram() {
       navigate(createdPath);
     } else {
       setSavedFilePath(filePath);
+      requestForFile({
+        path: `/${processModelPath}/validate`,
+        successCallback: () => {},
+      });
     }
   };
 
@@ -593,34 +543,9 @@ export default function ProcessModelEditDiagram() {
     formData.append('file', bpmnFile);
     formData.append('fileName', bpmnFile.name);
 
-    const visit = fileVisit.current;
-    const savedName = `${modelId}/${bpmnFile.name}`;
-    const saveFailed = (error: ErrorForDisplay) => {
-      // A rejected upload belongs to its original file even after navigation.
-      const saved = error.error_code === 'process_model_cache_refresh_failed';
-      addError(
-        { ...error, message: error.message, file_name: savedName },
-        saved ? undefined : (
-          <RecoveryDownload
-            file={bpmnFile}
-            path={`${targetUris.processModelFileCreatePath}/${bpmnFile.name}`}
-          />
-        ),
-      );
-    };
-    HttpService.makeCallToBackend({
+    requestForFile({
       path: url,
-      successCallback: (file: ProcessFile) => {
-        if (visit === fileVisit.current) {
-          navigateToProcessModelFile(file);
-        }
-        if (filePath) {
-          getProcessModelSpecs();
-        }
-      },
-      failureCallback: saveFailed,
-      // The HTTP service signs public users out on a 403.
-      onUnauthorized: UserService.isPublicUser() ? undefined : saveFailed,
+      successCallback: navigateToProcessModelFile,
       httpMethod,
       postBody: formData,
     });

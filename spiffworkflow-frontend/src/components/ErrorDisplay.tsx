@@ -157,10 +157,8 @@ export const childrenForErrorObject = (
 export function ErrorDisplayStateless({
   errorObject,
   onClose,
-  children,
 }: {
   errorObject: ErrorForDisplay;
-  children?: React.ReactNode;
   onClose?: (event: SyntheticEvent) => void;
 }) {
   const { t } = useTranslation();
@@ -181,30 +179,24 @@ export function ErrorDisplayStateless({
     >
       <AlertTitle>{title}</AlertTitle>
       {childrenForErrorObject(errorObject, t)}
-      {children}
     </Alert>
   );
 }
 
 export default function ErrorDisplay() {
-  const { error, recoveries, removeError } = useAPIError();
-  return (
-    <>
-      {error && (
-        <ErrorDisplayStateless
-          errorObject={error}
-          onClose={() => removeError()}
-        />
-      )}
-      {recoveries?.map((item) => (
-        <ErrorDisplayStateless
-          key={item.id}
-          errorObject={item.error}
-          onClose={() => removeError(item)}
-        >
-          {item.action}
-        </ErrorDisplayStateless>
-      ))}
-    </>
-  );
+  const { error: errorObject, removeError } = useAPIError();
+  const handleRemoveError = (_event: SyntheticEvent) => {
+    removeError();
+  };
+  let errorTag = null;
+
+  if (errorObject) {
+    errorTag = (
+      <ErrorDisplayStateless
+        errorObject={errorObject}
+        onClose={handleRemoveError}
+      />
+    );
+  }
+  return errorTag;
 }
