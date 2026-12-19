@@ -47,6 +47,8 @@ import HttpService from '../services/HttpService';
 import ReactDiagramEditor from '../components/ReactDiagramEditor';
 import ReactFormBuilder from '../components/ReactFormBuilder/ReactFormBuilder';
 import ProcessBreadcrumb from '../components/ProcessBreadcrumb';
+import { Can } from '../contexts/Can';
+import { downloadFile } from '../helpers/downloadFile';
 import useAPIError from '../hooks/UseApiError';
 import {
   useBpmnEditorCallbacks,
@@ -133,6 +135,18 @@ const errorLineField = StateField.define<DecorationSet>({
   },
   provide: (field) => EditorView.decorations.from(field),
 });
+
+function RecoveryDownload({ file, path }: { file: File; path: string }) {
+  const { t } = useTranslation();
+  const { ability } = usePermissionFetcher({ [path]: ['GET'] });
+  return (
+    <Can I="GET" a={path} ability={ability}>
+      <Button onClick={() => ability.can('GET', path) && downloadFile(file)}>
+        {t('diagram_download_recovery')}
+      </Button>
+    </Can>
+  );
+}
 
 export default function ProcessModelEditDiagram() {
   const { t } = useTranslation();
@@ -236,19 +250,7 @@ export default function ProcessModelEditDiagram() {
       canAccessMessages: ability.can('GET', targetUris.messageModelListPath),
     });
 
-  const { error: shownError, addError, removeError } = useAPIError();
-  // A rejected save's recovery copy can be the only copy of those edits. The
-  // banner holds one error, so a later load or validation error must not
-  // replace it.
-  const recoveryShown = useRef(false);
-  useEffect(() => {
-    recoveryShown.current = Boolean(shownError?.recoveryFile);
-  }, [shownError]);
-  const addErrorKeepingRecovery = (error: ErrorForDisplay) => {
-    if (!recoveryShown.current) {
-      addError(error);
-    }
-  };
+  const { addError, removeError } = useAPIError();
   const [processModelFile, setProcessModelFile] = useState<ProcessFile | null>(
     null,
   );
@@ -321,7 +323,7 @@ export default function ProcessModelEditDiagram() {
 
     const failed = (error: ErrorForDisplay) => {
       if (visit === fileVisit.current) {
-        addErrorKeepingRecovery(error);
+        addError(error);
       }
     };
     HttpService.makeCallToBackend({
@@ -501,15 +503,12 @@ export default function ProcessModelEditDiagram() {
     setProcessModelFileInvalidText('');
   };
 
-  const getProcessModelSpecs = (savedName: string) => {
+  const getProcessModelSpecs = () => {
     HttpService.makeCallToBackend({
       path: `/${processModelPath}/validate`,
       failureCallback: (error: ErrorForDisplay) =>
-        addErrorKeepingRecovery({
-          ...error,
-          message: error.message,
-          file_name: error.file_name || savedName,
-        }),
+        // Validation covers the entire model, including its dependencies.
+        addError({ ...error, message: `${modelId} — ${error.message}` }),
       successCallback: (_result: any) => {},
     });
   };
@@ -565,21 +564,21 @@ export default function ProcessModelEditDiagram() {
           navigateToProcessModelFile(file);
         }
         if (filePath) {
-          getProcessModelSpecs(savedName);
+          getProcessModelSpecs();
         }
       },
       failureCallback: (error: ErrorForDisplay) => {
         // A rejected upload belongs to its original file even after navigation.
-        addError({
-          ...error,
-          message: error.message,
-          file_name: savedName,
-          recoveryFile:
-            error.error_code !== 'process_model_cache_refresh_failed' &&
-            ability.can('GET', targetUris.processModelFileShowPath)
-              ? bpmnFile
-              : undefined,
-        });
+        const saved = error.error_code === 'process_model_cache_refresh_failed';
+        addError(
+          { ...error, message: error.message, file_name: savedName },
+          saved ? undefined : (
+            <RecoveryDownload
+              file={bpmnFile}
+              path={`${targetUris.processModelFileCreatePath}/${bpmnFile.name}`}
+            />
+          ),
+        );
       },
       httpMethod,
       postBody: formData,

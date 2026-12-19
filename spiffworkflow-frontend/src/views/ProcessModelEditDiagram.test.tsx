@@ -5,6 +5,7 @@ import {
   render,
   screen,
   waitFor,
+  within,
 } from '@testing-library/react';
 import { readFileSync } from 'node:fs';
 import { createMemoryRouter, RouterProvider } from 'react-router-dom';
@@ -12,6 +13,7 @@ import { afterEach, expect, it, vi } from 'vitest';
 import ErrorDisplay from '../components/ErrorDisplay';
 import APIErrorProvider from '../contexts/APIErrorContext';
 import HttpService from '../services/HttpService';
+import { spiffBpmnApiService } from '../services/SpiffBpmnApiService';
 import ProcessModelEditDiagram from './ProcessModelEditDiagram';
 
 // Use the bundled DMN editor in jsdom. The BPMN plugins require a browser.
@@ -45,11 +47,13 @@ vi.mock(
     };
   },
 );
-const ability = new Ability([{ action: 'manage', subject: 'all' }]);
+const all = [{ action: 'manage', subject: 'all' }];
+const ability = new Ability(all);
 vi.mock('../hooks/PermissionService', () => ({
   usePermissionFetcher: () => ({ ability }),
 }));
 
+const decisionName = 'Decision name';
 const sourceLabel = 'DMN source';
 const original = readFileSync('test/dmn-interchange/quality.dmn', 'utf8');
 const readOnly = (id: string) =>
@@ -57,6 +61,12 @@ const readOnly = (id: string) =>
 const first = '/process-models/first/files/a.dmn';
 const second = '/process-models/second/files/a.dmn';
 const other = '/process-models/second/files/b.dmn';
+
+const conflict = {
+  error_code: 'process_model_file_has_changed',
+  message: 'File already changed',
+};
+const recovery = { name: 'Download recovery copy' };
 
 function openEditor() {
   vi.stubGlobal(
@@ -80,7 +90,7 @@ function openEditor() {
   const router = createMemoryRouter([
     { path: '/', element: null },
     {
-      path: '/process-models/:process_model_id/files/:file_name',
+      path: '/process-models/:process_model_id/files/:file_name?',
       element: <ProcessModelEditDiagram />,
     },
   ]);
@@ -128,7 +138,14 @@ function openEditor() {
     await waitFor(() => expect(calls).toHaveLength(1));
     return calls.shift()!;
   };
-  return { visit, save, calls };
+  const submit = async (path: string) => {
+    const current = await visit(path);
+    current.model();
+    await current.file(original);
+    await screen.findByLabelText(decisionName);
+    return save();
+  };
+  return { visit, save, submit, calls };
 }
 
 function watchDownloads() {
@@ -148,6 +165,7 @@ function watchDownloads() {
 
 afterEach(() => {
   vi.restoreAllMocks();
+  ability.update(all);
   vi.unstubAllGlobals();
 });
 
@@ -211,7 +229,7 @@ it('uses the reopened file and its hash after an intervening load fails', async 
   const current = await visit(first);
   current.model();
   await current.file(original, 'current');
-  await screen.findByLabelText('Decision name');
+  await screen.findByLabelText(decisionName);
   expect(screen.queryByText('Load failed')).toBeNull();
   old.model();
   await old.file(original.replace('Quality score', 'Old score'), 'stale');
@@ -224,16 +242,12 @@ it('uses the reopened file and its hash after an intervening load fails', async 
 });
 
 it('ignores a save confirmation and hash from the previous file', async () => {
-  const { visit, save, calls } = openEditor();
-  const a = await visit(first);
-  a.model();
-  await a.file(original);
-  await screen.findByLabelText('Decision name');
-  const pending = await save();
+  const { visit, save, submit, calls } = openEditor();
+  const pending = await submit(first);
   const b = await visit(second);
   b.model();
   await b.file(original);
-  await screen.findByLabelText('Decision name');
+  await screen.findByLabelText(decisionName);
   act(() =>
     pending.successCallback({ name: 'a.dmn', file_contents_hash: 'old' }),
   );
@@ -241,7 +255,8 @@ it('ignores a save confirmation and hash from the previous file', async () => {
   const validation = calls.shift()!;
   expect(validation.path).toBe('/process-models/first/validate');
   act(() => validation.failureCallback?.({ message: 'Invalid decision' }));
-  expect(screen.getByRole('alert')).toHaveTextContent('first/a.dmn');
+  expect(screen.getByRole('alert')).toHaveTextContent('first');
+  expect(screen.getByRole('alert')).not.toHaveTextContent('a.dmn');
   expect(screen.getByRole('alert')).toHaveTextContent('Invalid decision');
   expect((await save()).path).toBe(second + '?file_contents_hash=second');
 });
@@ -251,18 +266,13 @@ it('reports a late conflict and offers the submitted copy separately from the se
   const a = await visit(first);
   a.model();
   await a.file(original.replace('Quality score', 'Submitted score'));
-  await screen.findByLabelText('Decision name');
+  await screen.findByLabelText(decisionName);
   const pending = await save();
   const b = await visit(second);
   b.model();
   await b.file(readOnly('second'));
   await screen.findByLabelText(sourceLabel);
-  act(() =>
-    pending.failureCallback?.({
-      error_code: 'process_model_file_has_changed',
-      message: 'File already changed',
-    }),
-  );
+  act(() => pending.failureCallback?.(conflict));
   expect(
     screen.getByText('File already changed').closest('[role=alert]'),
   ).toHaveTextContent('first/a.dmn');
@@ -275,26 +285,110 @@ it('reports a late conflict and offers the submitted copy separately from the se
   expect(screen.getByLabelText(sourceLabel)).toHaveValue(readOnly('second'));
 });
 
-it('keeps a rejected copy when the next file fails to load', async () => {
-  const { visit, save } = openEditor();
-  const a = await visit(first);
-  a.model();
-  await a.file(original);
-  await screen.findByLabelText('Decision name');
-  const pending = await save();
+it('shows a load error alongside a rejected save, even in the same render', async () => {
+  const { visit, submit } = openEditor();
+  const pending = await submit(first);
   const b = await visit(second);
   b.model();
+  act(() => {
+    pending.failureCallback?.(conflict);
+    b.fail();
+  });
+  expect(screen.getByText('Load failed')).toBeInTheDocument();
+  expect(
+    screen.getByRole('button', recovery).closest('[role=alert]'),
+  ).toHaveTextContent('first/a.dmn');
+  expect(screen.queryByTestId('process-model-file-show')).toBeNull();
+});
+
+it('keeps each rejected upload across navigation until dismissed separately', async () => {
+  const { submit, visit } = openEditor();
+  const a = await submit(first);
+  act(() => a.failureCallback?.(conflict));
+  const b = await submit(second);
+  act(() => b.failureCallback?.(conflict));
+  const c = await visit(other);
+  c.fail();
+  const { createObjectURL } = watchDownloads();
+  for (const request of [a, b]) {
+    const button = screen.getAllByRole('button', recovery)[0];
+    const alert = button.closest<HTMLElement>('[role=alert]')!;
+    expect(alert).toHaveTextContent(request.path.split('/')[2] + '/a.dmn');
+    fireEvent.click(button);
+    expect(createObjectURL.mock.calls.at(-1)![0]).toBe(
+      request.postBody.get('file'),
+    );
+    fireEvent.click(within(alert).getByRole('button', { name: 'Close' }));
+  }
+  expect(screen.queryByRole('button', recovery)).toBeNull();
+  expect(screen.getByText('Load failed')).toBeInTheDocument();
+});
+
+it('keeps a recovery download through a validation and a partial save failure', async () => {
+  const { submit, save, calls } = openEditor();
+  const a = await submit(first);
+  act(() => a.successCallback({ name: 'a.dmn', file_contents_hash: 'new' }));
+  const validation = calls.shift()!;
+  const b = await save();
+  const c = await submit(second);
+  act(() => b.failureCallback?.(conflict));
   act(() =>
-    pending.failureCallback?.({
-      error_code: 'process_model_file_has_changed',
-      message: 'File already changed',
+    validation.failureCallback?.({
+      message: 'Invalid model',
+      file_name: 'dependency.bpmn',
     }),
   );
-  b.fail();
-  expect(screen.getByRole('alert')).toHaveTextContent('first/a.dmn');
   expect(
-    screen.getByRole('button', { name: 'Download recovery copy' }),
-  ).toBeInTheDocument();
+    screen.getByText(/Invalid model/).closest('[role=alert]'),
+  ).toHaveTextContent('dependency.bpmn');
+  act(() =>
+    c.failureCallback?.({
+      error_code: 'process_model_cache_refresh_failed',
+      message: 'Cache refresh failed',
+    }),
+  );
+  expect(screen.getByText('Cache refresh failed')).toBeInTheDocument();
+  const { createObjectURL } = watchDownloads();
+  fireEvent.click(screen.getByRole('button', recovery));
+  expect(createObjectURL.mock.calls[0][0]).toBe(b.postBody.get('file'));
+});
+
+it('checks the submitted filename and respects revoked download permission', async () => {
+  vi.spyOn(spiffBpmnApiService, 'loadDiagramTemplate').mockResolvedValue(
+    readFileSync('public/new_dmn_diagram.dmn', 'utf8').replace(
+      /<dmndi:DMNDI>.*<\/dmndi:DMNDI>/s,
+      '',
+    ),
+  );
+  const { visit, calls } = openEditor();
+  const creation = await visit('/process-models/first/files?file_type=dmn');
+  creation.model();
+  await screen.findByLabelText(decisionName);
+  fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+  fireEvent.change(await screen.findByLabelText('File Name:'), {
+    target: { value: 'proposed' },
+  });
+  fireEvent.click(screen.getByRole('button', { name: 'Save Changes' }));
+  const upload = calls.shift()!;
+  expect(upload.httpMethod).toBe('POST');
+  act(() => {
+    ability.update([
+      {
+        action: 'GET',
+        subject: '/v1.0/process-models/first/files/proposed.dmn',
+      },
+    ]);
+  });
+  act(() => upload.failureCallback?.(conflict));
+  const button = await screen.findByRole('button', recovery);
+  const { createObjectURL } = watchDownloads();
+  vi.spyOn(ability, 'can').mockReturnValue(false);
+  fireEvent.click(button);
+  expect(createObjectURL).not.toHaveBeenCalled();
+  act(() => {
+    ability.update([]);
+  });
+  expect(screen.queryByRole('button', recovery)).toBeNull();
 });
 
 it.each([
@@ -303,14 +397,12 @@ it.each([
 ] as const)(
   'does not offer a rejected copy for %s with download permission %s',
   async (code, canDownload) => {
-    const { visit, save } = openEditor();
-    const a = await visit(first);
-    a.model();
-    await a.file(original);
-    await screen.findByLabelText('Decision name');
-    const pending = await save();
+    const { submit } = openEditor();
+    const pending = await submit(first);
     if (!canDownload) {
-      vi.spyOn(ability, 'can').mockImplementation((action) => action !== 'GET');
+      act(() => {
+        ability.update([]);
+      });
     }
     act(() =>
       pending.failureCallback?.({ error_code: code, message: 'Save error' }),

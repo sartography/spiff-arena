@@ -50,8 +50,10 @@ Cut and copy do nothing for a rule or column that has vendor extensions or attri
 
 Wait for **File Saved** before leaving the editor. If someone else saved the file first,
 Arena keeps their version. With download permission, select **Download recovery copy** in
-the error message to keep the edits you submitted. Check the file path in that message.
-**Download** in the diagram menu always uses the file you have open.
+the error message to keep the edits you submitted. Check the file path in each message.
+You can switch diagrams and still download each rejected edit. Download the copy before
+you close its message, reload the page or close the tab. **Download** in the diagram menu
+uses the file you have open.
 
 ## Choose the Model Language
 
