@@ -48,7 +48,6 @@ import UserService from '../services/UserService';
 import ReactDiagramEditor from '../components/ReactDiagramEditor';
 import ReactFormBuilder from '../components/ReactFormBuilder/ReactFormBuilder';
 import ProcessBreadcrumb from '../components/ProcessBreadcrumb';
-import { Can } from '../contexts/Can';
 import { downloadFile } from '../helpers/downloadFile';
 import useAPIError from '../hooks/UseApiError';
 import {
@@ -80,6 +79,7 @@ import {
 } from '../helpers';
 import {
   ErrorForDisplay,
+  PermissionCheckResponseBody,
   PermissionsToCheck,
   ProcessFile,
   ProcessModel,
@@ -139,14 +139,35 @@ const errorLineField = StateField.define<DecorationSet>({
 
 function RecoveryDownload({ file, path }: { file: File; path: string }) {
   const { t } = useTranslation();
-  const { ability } = usePermissionFetcher({ [path]: ['GET'] });
-  return (
-    <Can I="GET" a={path} ability={ability}>
-      <Button onClick={() => ability.can('GET', path) && downloadFile(file)}>
-        {t('diagram_download_recovery')}
-      </Button>
-    </Can>
+  const [allowed, setAllowed] = useState(false);
+  // The editor can still have the grant from when the file opened. Check the
+  // submitted path again before offering the copy and when it is requested.
+  const check = useCallback(
+    (button?: HTMLButtonElement) => {
+      HttpService.makeCallToBackend({
+        path: '/permissions-check',
+        httpMethod: 'POST',
+        postBody: { requests_to_check: { [path]: ['GET'] } },
+        successCallback: ({ results }: PermissionCheckResponseBody) => {
+          const permitted = results[path]?.GET === true;
+          setAllowed(permitted);
+          if (permitted && button?.isConnected) {
+            downloadFile(file);
+          }
+        },
+        onUnauthorized: () => setAllowed(false),
+      });
+    },
+    [file, path],
   );
+  useEffect(() => {
+    check();
+  }, [check]);
+  return allowed ? (
+    <Button onClick={(event) => check(event.currentTarget)}>
+      {t('diagram_download_recovery')}
+    </Button>
+  ) : null;
 }
 
 export default function ProcessModelEditDiagram() {

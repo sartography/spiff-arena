@@ -69,7 +69,7 @@ const conflict = {
 };
 const recovery = { name: 'Download recovery copy' };
 
-function openEditor() {
+function openEditor(canDownload = (_path: string) => true) {
   vi.stubGlobal(
     'Worker',
     class {
@@ -78,7 +78,11 @@ function openEditor() {
   );
   const calls: Parameters<typeof HttpService.makeCallToBackend>[0][] = [];
   vi.spyOn(HttpService, 'makeCallToBackend').mockImplementation((call) => {
-    if (
+    if (call.path === '/permissions-check') {
+      const [path] = Object.keys(call.postBody.requests_to_check);
+      expect(call.postBody.requests_to_check).toEqual({ [path]: ['GET'] });
+      call.successCallback({ results: { [path]: { GET: canDownload(path) } } });
+    } else if (
       /^\/(process-models|message-models|processes\/callers)\//.test(call.path)
     ) {
       calls.push(call);
@@ -386,7 +390,9 @@ it('checks the submitted filename and respects revoked download permission', asy
       '',
     ),
   );
-  const { visit, calls } = openEditor();
+  const path = '/v1.0/process-models/first/files/proposed.dmn';
+  let permitted = true;
+  const { visit, calls } = openEditor((url) => url === path && permitted);
   const creation = await visit('/process-models/first/files?file_type=dmn');
   creation.model();
   await screen.findByLabelText(decisionName);
@@ -397,23 +403,12 @@ it('checks the submitted filename and respects revoked download permission', asy
   fireEvent.click(screen.getByRole('button', { name: 'Save Changes' }));
   const upload = calls.shift()!;
   expect(upload.httpMethod).toBe('POST');
-  act(() => {
-    ability.update([
-      {
-        action: 'GET',
-        subject: '/v1.0/process-models/first/files/proposed.dmn',
-      },
-    ]);
-  });
   act(() => upload.failureCallback?.(conflict));
   const button = await screen.findByRole('button', recovery);
   const { createObjectURL } = watchDownloads();
-  vi.spyOn(ability, 'can').mockReturnValue(false);
+  permitted = false;
   fireEvent.click(button);
   expect(createObjectURL).not.toHaveBeenCalled();
-  act(() => {
-    ability.update([]);
-  });
   expect(screen.queryByRole('button', recovery)).toBeNull();
 });
 
@@ -423,13 +418,10 @@ it.each([
 ] as const)(
   'does not offer a rejected copy for %s with download permission %s',
   async (code, canDownload) => {
-    const { submit } = openEditor();
+    const { submit } = openEditor(() => canDownload);
     const pending = await submit(first);
-    if (!canDownload) {
-      act(() => {
-        ability.update([]);
-      });
-    }
+    // The editor can still have the grant it received when the file opened.
+    expect(ability.can('GET', '/v1.0' + first)).toBe(true);
     act(() =>
       pending.failureCallback?.({ error_code: code, message: 'Save error' }),
     );
