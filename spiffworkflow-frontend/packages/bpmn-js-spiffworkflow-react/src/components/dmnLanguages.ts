@@ -3,6 +3,7 @@ import { SelectEntry } from '@bpmn-io/properties-panel';
 import { jsx, jsxs } from '@bpmn-io/properties-panel/preact/jsx-runtime';
 // @ts-expect-error TS(7016) FIXME: Could not find a declaration file
 import { useService } from 'dmn-js-properties-panel';
+import type EventBus from 'diagram-js/lib/core/EventBus';
 
 // dmn-js exposes untyped viewer services. Keep the bindings here so the
 // modeler, file template and parser use the same language declarations.
@@ -122,8 +123,8 @@ export function declaredLanguages(definitions?: Definitions): Declared[] {
 }
 
 // dmn-js commits typed input after a pause, so Undo takes back a whole edit
-// and not one key. Keep the pause, but let save commit the input first.
-function flushableDebounceInput() {
+// and not one key. Commit pending input before saving or leaving the editor.
+function flushableDebounceInput(eventBus: EventBus) {
   const pending = new Set<() => void>();
   function debounceInput(fn: (...args: unknown[]) => void) {
     let timer: ReturnType<typeof setTimeout> | undefined;
@@ -143,6 +144,8 @@ function flushableDebounceInput() {
     };
   }
   debounceInput.flush = () => pending.forEach((commit) => commit());
+  // Run before dmn-js clears the table or literal editor to open the DRD.
+  eventBus.on('showDrd', 1500, debounceInput.flush);
   return debounceInput;
 }
 
@@ -178,7 +181,7 @@ export function fileLanguages(...additionalModules: object[]) {
         expressionLanguages: ['factory', ['_parent', languages]],
         // Replaces dmn-js's per-column and per-cell language menus.
         expressionLanguage: ['value', null],
-        debounceInput: ['factory', flushableDebounceInput],
+        debounceInput: ['factory', ['eventBus', flushableDebounceInput]],
       },
       ...additionalModules,
     ],
