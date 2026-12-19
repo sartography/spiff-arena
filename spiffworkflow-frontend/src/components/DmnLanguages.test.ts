@@ -240,7 +240,7 @@ describe('DMN language selection', () => {
     },
   );
 
-  it.each([
+  describe.each([
     [
       'Literal expression editor',
       literal.replace(' expressionLanguage="FEEL"', ''),
@@ -249,20 +249,37 @@ describe('DMN language selection', () => {
     ],
     ['Decision name', legacy, 'Updated score', 'name="Updated score"'],
     ['Annotation', legacy, 'Checked', '<description>Checked</description>'],
-  ])(
-    'includes the last %s edit in an immediate save',
-    async (label, source, value, expected) => {
+  ])('%s', (label, source, value, expected) => {
+    const edit = async () => {
       await open(source);
       const input = within(container).getByLabelText(label);
       input.scroll = vi.fn(); // The decision name scrolls on blur.
       input.textContent = value;
       fireEvent.input(input);
       fireEvent.blur(input);
+    };
+
+    it('includes the last edit in an immediate save', async () => {
+      await edit();
       const xml = await save();
       expect(xml).toContain(expected);
       expect(xml).not.toContain('expressionLanguage=');
-    },
-  );
+    });
+
+    it('keeps the last edit when switching to View DRD before saving', async () => {
+      await edit();
+      // Detach the editor without drawing the DRD in jsdom.
+      const leaveEditor = modeler.open.bind(modeler, null);
+      vi.spyOn(modeler, 'open').mockImplementation(leaveEditor);
+      fireEvent.click(
+        within(container).getByRole('button', { name: 'View DRD' }),
+      );
+      expect(modeler.getActiveViewer()).toBeNull();
+      const xml = await save();
+      expect(xml).toContain(expected);
+      expect(xml).not.toContain('expressionLanguage=');
+    });
+  });
 
   it('takes back typed text in one undo step', async () => {
     await open(legacy);
