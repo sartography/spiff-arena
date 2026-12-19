@@ -13,6 +13,7 @@ import { afterEach, expect, it, vi } from 'vitest';
 import ErrorDisplay from '../components/ErrorDisplay';
 import APIErrorProvider from '../contexts/APIErrorContext';
 import HttpService from '../services/HttpService';
+import UserService from '../services/UserService';
 import { spiffBpmnApiService } from '../services/SpiffBpmnApiService';
 import ProcessModelEditDiagram from './ProcessModelEditDiagram';
 
@@ -261,28 +262,53 @@ it('ignores a save confirmation and hash from the previous file', async () => {
   expect((await save()).path).toBe(second + '?file_contents_hash=second');
 });
 
-it('reports a late conflict and offers the submitted copy separately from the selected diagram', async () => {
-  const { visit, save } = openEditor();
-  const a = await visit(first);
-  a.model();
-  await a.file(original.replace('Quality score', 'Submitted score'));
-  await screen.findByLabelText(decisionName);
-  const pending = await save();
-  const b = await visit(second);
-  b.model();
-  await b.file(readOnly('second'));
-  await screen.findByLabelText(sourceLabel);
-  act(() => pending.failureCallback?.(conflict));
-  expect(
-    screen.getByText('File already changed').closest('[role=alert]'),
-  ).toHaveTextContent('first/a.dmn');
-  const { click, createObjectURL } = watchDownloads();
-  fireEvent.click(
-    screen.getByRole('button', { name: 'Download recovery copy' }),
-  );
-  expect(click.mock.contexts[0]).toHaveProperty('download', 'a.dmn');
-  expect(createObjectURL.mock.calls[0][0]).toBe(pending.postBody.get('file'));
-  expect(screen.getByLabelText(sourceLabel)).toHaveValue(readOnly('second'));
+it.each([403, 409])(
+  'recovers the immediate edit after a late HTTP %i without changing the selected file',
+  async (status) => {
+    const send = HttpService.makeCallToBackend;
+    const { visit, save } = openEditor();
+    const a = await visit(first);
+    a.model();
+    await a.file(original);
+    const name = await screen.findByLabelText(decisionName);
+    name.scroll = vi.fn();
+    name.innerText = 'Submitted score';
+    fireEvent.input(name);
+    fireEvent.blur(name);
+    const pending = await save();
+    const b = await visit(second);
+    b.model();
+    await b.file(readOnly('second'));
+    await screen.findByLabelText(sourceLabel);
+
+    // Use the real HTTP callbacks. A 403 takes a different path from a 409.
+    const message = status === 403 ? 'Write denied' : conflict.message;
+    vi.stubGlobal(
+      'fetch',
+      vi.fn().mockResolvedValue(Response.json({ message }, { status })),
+    );
+    send(pending);
+    expect(
+      (await screen.findByText(message)).closest('[role=alert]'),
+    ).toHaveTextContent('first/a.dmn');
+    const { click, createObjectURL } = watchDownloads();
+    fireEvent.click(screen.getByRole('button', recovery));
+    expect(click.mock.contexts[0]).toHaveProperty('download', 'a.dmn');
+    const copy = createObjectURL.mock.calls[0][0];
+    expect(copy).toBe(pending.postBody.get('file'));
+    const reader = new FileReader();
+    reader.readAsText(copy);
+    await waitFor(() =>
+      expect(reader.result).toContain('name="Submitted score"'),
+    );
+    expect(screen.getByLabelText(sourceLabel)).toHaveValue(readOnly('second'));
+  },
+);
+
+it('leaves public-session sign-out on a 403 to the HTTP service', async () => {
+  vi.spyOn(UserService, 'isPublicUser').mockReturnValue(true);
+  const { submit } = openEditor();
+  expect((await submit(first)).onUnauthorized).toBeUndefined();
 });
 
 it('shows a load error alongside a rejected save, even in the same render', async () => {

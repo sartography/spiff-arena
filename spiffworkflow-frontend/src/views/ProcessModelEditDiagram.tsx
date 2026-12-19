@@ -44,6 +44,7 @@ import { EditorState, StateField, StateEffect } from '@codemirror/state';
 import MDEditor from '@uiw/react-md-editor';
 import { markdownDirectiveOptions } from '../components/MarkdownDirectives';
 import HttpService from '../services/HttpService';
+import UserService from '../services/UserService';
 import ReactDiagramEditor from '../components/ReactDiagramEditor';
 import ReactFormBuilder from '../components/ReactFormBuilder/ReactFormBuilder';
 import ProcessBreadcrumb from '../components/ProcessBreadcrumb';
@@ -557,6 +558,19 @@ export default function ProcessModelEditDiagram() {
 
     const visit = fileVisit.current;
     const savedName = `${modelId}/${bpmnFile.name}`;
+    const saveFailed = (error: ErrorForDisplay) => {
+      // A rejected upload belongs to its original file even after navigation.
+      const saved = error.error_code === 'process_model_cache_refresh_failed';
+      addError(
+        { ...error, message: error.message, file_name: savedName },
+        saved ? undefined : (
+          <RecoveryDownload
+            file={bpmnFile}
+            path={`${targetUris.processModelFileCreatePath}/${bpmnFile.name}`}
+          />
+        ),
+      );
+    };
     HttpService.makeCallToBackend({
       path: url,
       successCallback: (file: ProcessFile) => {
@@ -567,19 +581,9 @@ export default function ProcessModelEditDiagram() {
           getProcessModelSpecs();
         }
       },
-      failureCallback: (error: ErrorForDisplay) => {
-        // A rejected upload belongs to its original file even after navigation.
-        const saved = error.error_code === 'process_model_cache_refresh_failed';
-        addError(
-          { ...error, message: error.message, file_name: savedName },
-          saved ? undefined : (
-            <RecoveryDownload
-              file={bpmnFile}
-              path={`${targetUris.processModelFileCreatePath}/${bpmnFile.name}`}
-            />
-          ),
-        );
-      },
+      failureCallback: saveFailed,
+      // The HTTP service signs public users out on a 403.
+      onUnauthorized: UserService.isPublicUser() ? undefined : saveFailed,
       httpMethod,
       postBody: formData,
     });
