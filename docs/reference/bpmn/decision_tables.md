@@ -1,45 +1,88 @@
 # Decision Tables
 
-DMN tables are powerful tools for modeling and implementing business rules and decision logic.
-They allow you to define rules and their associated conditions and actions in a structured manner.
-By evaluating the conditions in each rule, the DMN engine can determine which rules are triggered based on the provided inputs and execute the corresponding actions.
-This provides a flexible and configurable approach to decision-making in various scenarios.
-
-A DMN (Decision Model and Notation) table consists of several components that help define the decision logic and structure the decision-making process.
-The main components of a DMN table are:
+A BPMN Business Rule Task calls a decision in a Decision Model and Notation (DMN) file.
+The workflow examples were tested on [Arena build 027944c5](https://github.com/sartography/spiff-arena/commit/027944c58c5998b5667a4ba44d180294abaacf0f)
+with spiff-arena-common 0.1.38 and SpiffWorkflow 3.2.0 from [bb2a35f0](https://github.com/sartography/SpiffWorkflow/commit/bb2a35f01dd6ef22de423c4acc8e6373dd7778be).
 
 ## DMN Components
 
-- ***Input Variables:*** These are the variables that represent the information or data used as input for the decision.
-Each input variable is typically represented as a column in the table.
-Multiple columns represent multiple input variables.
-- ***Conditions:*** Conditions specify the criteria or constraints that need to be evaluated for each input variable.
-They define the rules or expressions that determine when a particular decision rule should be triggered.
-Conditions are usually represented in the "When" column of the table.
-- ***Actions or Expressions:*** Actions or expressions define the operations or calculations that are executed when a specific rule is triggered.
-They represent the logic associated with the decision outcome and are represented in the same row as the conditions in the table.
-- ***Decision Rules:*** Decision rules are the individual rows in the DMN table.
-Each rule represents a specific combination of conditions and actions that define the behavior or logic for a particular scenario.
-Decision rules combine the input conditions and output actions in a structured manner.
-- ***Hit Policy:*** The hit policy determines how the decision engine selects or combines the applicable decision rules when multiple rules are triggered.
-It defines the behavior for resolving conflicts or overlaps between rules.
-Common hit policies include "First," "Unique," "Priority," "Any," and "Collect."
+Each row in a decision table is a rule. A rule matches when all its input tests pass. A dash (`-`) matches any input.
+The output columns give the result. The hit policy determines what happens when several rules match.
+
+## Route an Invoice
+
+Download the [example ZIP](https://spiff.works/docs/spiffworkflow/bpmn/dmn-examples.zip)
+from the [SpiffWorkflow guide](https://spiff.works/docs/spiffworkflow/bpmn/dmn) and extract it.
+Use a new test process model. You need permission to edit and download files, start instances and inspect task data.
+
+1. Under **Files**, select **Add File** → **Upload File**. Upload `data/policy_pilots/queue.dmn`.
+   Open the file. Select **View DRD** (decision requirements diagram), click the empty canvas and expand **General**.
+   Change **Expression language** from **Python (legacy)** to **FEEL** and save.
+   The example uses FEEL tests but has no model language declaration.
+2. Upload `data/business_rule_task.bpmn` to the same model. Make it the primary file.
+   Select **Set BR Variable**, open **Script** and replace the Python code with these lines.
+
+   ```python
+   amount = 7500
+   missingPO = True
+   lowConfidence = True
+   route = "pending"
+   ```
+
+3. Select **Business Rules**. Under **Business Rule Properties**, set **Select Decision Table** to
+   **Document review queue** (decision ID `queue`) and **Result Variable** to `route`.
+   Save the BPMN file and select **Start** on the process model.
+   Open the completed instance. On the diagram, select **Business Rules** and check **Task data**.
+   For this $7,500 invoice, the low confidence rule sets `route` to `"Data quality"`.
+4. Reopen `queue.dmn`. On the diagram, select **Open decision table** on **Document review queue**.
+   In the first row under **Invoice amount**, change `> 10000` to `> 5000`.
+   Select **Save** and wait for confirmation before leaving the file. Start a new instance.
+   Both rules now match. FIRST selects the missing purchase order rule, so `route` is `"AP review"`.
+   At exactly $5,000 the first test is false and the result stays `"Data quality"`.
+5. Use **Download** in each file menu to get both saved files. Open them in the same Ed process.
+   Check that `queue.dmn` still uses DMN 1.6, **Model language** shows **FEEL** and the threshold is `> 5000`.
+   Ask your Ed administrator to approve the exact saved XML for process `Process_bd2e724`,
+   task `Activity_0diq2z1`, decision `queue` and output path `["route"]`.
+   Use the [Ed walkthrough](https://spiff.works/docs/ed/dmn_walkthrough) to run the workflow.
+   Arena and Ed build `1bcc8135` agreed on all six routing cases in `data/policy_pilots/cases.json` before and after the edit.
+
+### Check a Rejected Upload
+
+In a copy named `rejected.dmn`, insert this element just inside `definitions`, before the first `inputData`.
+
+```xml
+<import namespace="urn:other" importType="https://www.omg.org/spec/DMN/20240513/MODEL/" name="other"/>
+```
+
+Upload the copy. Arena reports `DMN must not request an external resource`.
+Check that `rejected.dmn` is absent and `queue.dmn` still has your saved threshold.
+If Arena rejects a DMN edit on save, keep the file open. Correct the edit or use **Download** before leaving.
+Arena checks the schema for the declared DMN version on save, upload and import.
+It rejects DTDs, external resources and DMN `import` elements.
+If a DMN file fails validation during package import, Arena writes none of the files.
+Arena skips these checks when it syncs files through git.
 
 ## Hit Policy
 
-**Unique:** Only one rule can match the given inputs.
-If multiple rules match, it results in an error or an undefined outcome.
-This policy ensures that only one result is produced.
+The table shows the results for `data/policy_pilots/fees.dmn` with FEEL and `units = 3`.
+All three rules match. Their outputs in row order are `20`, `10` and `20`. The declared ranking is `30, 20, 10`.
 
-**First:** The first rule that matches the inputs is selected, and its corresponding output is returned.
-Other matching rules are ignored.
-This policy is useful when you want to prioritize the order of rules.
+| Hit policy | How Arena uses the matches | Result |
+| --- | --- | --- |
+| UNIQUE | At most one rule can match. | Error |
+| FIRST | Take the first matching row. | `20` |
+| ANY | All matches must give the same output. | Error |
+| PRIORITY | Take the highest ranked output. | `20` |
+| RULE ORDER | Keep every match in row order. | `[20, 10, 20]` |
+| OUTPUT ORDER | Sort matches by output rank. | `[20, 20, 10]` |
+| COLLECT | Keep duplicates or apply one aggregate. | `[20, 10, 20]` in any order. SUM `50`, COUNT `3`, MIN `10`, MAX `20`. |
 
-**Collect:** All rules that match the inputs are selected, and the outputs from those rules are collected and returned as a list or a collection.
-This policy allows for gathering multiple results.
+With `units = 0`, no row matches. This table has no default, so each policy returns `null`.
+The routing table has a default and returns `"Default"` if neither rule matches.
 
-A table evaluated as Python supports only these three, and Collect without an aggregation such as Sum or Count.
-Other hit policies, and Collect aggregations, need FEEL (see below). A Python table that uses one is a validation error.
+Legacy Python supports FIRST, UNIQUE and COLLECT without an aggregate.
+Python UNIQUE takes the first match even if other rows match. Check for overlaps before switching to FEEL.
+Arena rejects other Python hit policies and aggregates.
 
 ## DMN Versions
 
@@ -48,22 +91,26 @@ If the editor cannot keep everything in a file, such as a comment or a newer box
 It also shows DMN 1.1 and 1.2 files read-only.
 Cut and copy do nothing for a rule or column that has vendor extensions or attributes, because paste would lose them.
 
+Use Ed for ordinary edits and workflow runs.
+Use DMN Studio for version conversion, advanced model authoring, revision comparison and decision tests.
+
 ## Choose the Model Language
 
-Arena saves new models with **FEEL**. The language applies to the whole file.
-To check or change it, open the file's diagram (DRD) view, click an empty part of the canvas,
-and open **General** in the properties panel. A file without a declaration shows **Python (legacy)**
-under **Expression language**. Choose **FEEL**, **B-FEEL** or **Python** and save the model.
-A file without diagram layout opens in the decision table; use **View DRD** to reach the panel.
-B-FEEL differs from FEEL with missing values: if `flag` is `null`, `not(flag)` returns `false` in B-FEEL and `null` in FEEL.
+If the file opens as a table, select **View DRD**. Click an empty part of the diagram.
+Under **General**, select **Expression language** for the whole model.
+New models use FEEL. An undeclared file shows **Python (legacy)**.
+Arena runs approved FEEL decisions with a bounded evaluator. Choose **B-FEEL** explicitly to use its rules for missing values.
+A failed FEEL or B-FEEL evaluation stops the task. Arena never retries it as Python.
 
-Columns and cells cannot have their own language. If an older file declares a language on an
-expression, the panel lists those expressions. Select **Use the model language everywhere** to
-remove the declarations. A Python model cannot run them, so remove them before running it as Python.
-In a FEEL or B-FEEL model, removing a declaration can change results: an expression declared as B-FEEL
-then runs as FEEL, so with a `null` input `not(flag)` gives `null` instead of `false` and a different
-rule can match. Review each listed expression before you remove the declarations.
+Arena lists existing expression declarations and preserves them on save. It has no column or cell language selector.
+A Python model cannot run expressions with individual language declarations.
+**Use the model language everywhere** removes all expression declarations.
+For example, suppose a FEEL model has a B-FEEL input `not(flag)` and `flag` is `null`.
+The input returns `false` and matches a `false` row. After removal it returns `null` and matches a `null` row instead.
+To undo the removal before saving, click the empty diagram canvas and press **Ctrl+Z** (**Command+Z** on macOS).
+Check that the declarations reappear. After saving, restore the previous file revision if necessary.
 
+To switch just one task to FEEL, copy the DMN file, choose **FEEL** in the copy, give the decision a new ID and point the task to it.
 When changing languages, rewrite the expressions yourself. For example,
 change `1 if flag else 0` to `if flag then 1 else 0` when switching from Python
 to FEEL or B-FEEL. An invalid expression stops the run. Check the result field
@@ -77,13 +124,14 @@ For example, this declaration selects FEEL.
              expressionLanguage="https://www.omg.org/spec/DMN/20191111/FEEL/">
 ```
 
-Every decision in the file then runs on SpiffWorkflow's FEEL engine, which supports all DMN hit policies.
-You can also use the FEEL URI for another DMN version (`20211108`, `20230324` or `20240513`) or the bare name `FEEL`; they all run the same FEEL.
+Arena also accepts FEEL URIs with `20211108`, `20230324` or `20240513`, and the names `FEEL` and `feel`.
 For B-FEEL, use `https://www.omg.org/spec/DMN/20240513/B-FEEL/`. A bare `B-FEEL` is an error.
-A file without this declaration, or with `expressionLanguage="python"`, keeps the Python behavior.
+Omit the declaration or use `python` in any combination of uppercase and lowercase letters for legacy Python.
 Any other value is a validation error, so a mistyped FEEL URI never runs as Python.
 
-A FEEL decision writes its whole result to one task data key. Arena uses the decision ID when the Business Rule Task omits the result field. To exchange a decision with Ed, declare the language in the DMN file and name the result field in the BPMN file. For example, this task replaces `score` without creating a `scoring` key.
+## Set the Result Variable
+
+A FEEL or B-FEEL decision writes its whole result to one task data key. Arena uses the decision ID when the Business Rule Task omits the result field. To exchange a decision with Ed, declare the language in the DMN file and name the result field in the BPMN file. For example, this task replaces `score` without creating a `scoring` key.
 
 ```xml
 <bpmn:extensionElements xmlns:bpmn="http://www.omg.org/spec/BPMN/20100524/MODEL"
@@ -96,34 +144,76 @@ A FEEL decision writes its whole result to one task data key. Arena uses the dec
 Use one nonempty `resultVariable` element. A key starts with a letter, has only letters, digits and underscores, is at most 64 characters, and is not `true`, `false` or `null`. A Python decision still writes each output column to the key named after it.
 
 Set the result field with **Result Variable** under **Business Rule Properties** in the BPMN editor. Leave it empty to use the decision ID.
-A blank `resultVariable` element is not the same as no element: a FEEL or B-FEEL run rejects it. If the task already has one,
+FEEL and B-FEEL reject a blank `resultVariable` element. If the task already has one,
 **Result Variable** shows an empty box. Type a name and clear it again to remove the element, or delete it in **View XML**.
 
 The BPMN editor preserves existing result fields when you edit other parts of the diagram, even if a field is blank or repeated. **Result Variable** can change or clear a single field. Correct repeated fields, or fields with attributes or nested content, in **View XML** before starting a new FEEL or B-FEEL run.
 
-1. If you edited the diagram, select **Save** and wait for **File Saved**. Switching to **View XML** opens the stored file and discards unsaved canvas edits.
+### Protect a Result Field in the BPMN Editor
+
+1. If you edited the diagram, select **Save** and wait for **Changes to the file were saved.** Switching to **View XML** opens the stored file and discards unsaved canvas edits.
 2. If **Save** or **Download** would remove or change a result field that **Result Variable** cannot edit, the editor blocks the action and identifies the task. Select **Download recovery copy** in the error message before leaving or reloading the diagram. This option requires download permission. Keep the diagram open until you have saved your edits or downloaded the copy.
 3. Open **View XML** and correct the result field. If you downloaded a recovery copy, compare it with the stored file and reapply your edits before saving.
 
 The `.recovery.xml` file contains your current canvas edits, including changes made since the error. It does not update the stored model. Check the copy carefully because result fields may be missing or changed.
 
-Ed requires a separate reviewer approval for the exact caller, decision, DMN revision and output path. In this example, the path is `["score"]`. Ed and Arena both treat an undeclared file as Python. To start a new FEEL run in Ed, declare the language and obtain approval for that exact revision.
+## Check a Saved Instance After an Edit
 
-When you save, upload or import a DMN file, Arena checks it against the schema for its DMN version and reports the line of a schema error.
-Arena refuses a file that has a DTD, refers to an external resource or contains a DMN `import` element, so it does not support DMN imports.
-Arena does not check files when it syncs them through git.
+1. In the same test model, upload `data/policy_pilots/fees.dmn`. Select **FEEL** and save.
+   Open the table, change **First** to **Rule order** and save again.
+2. In the BPMN file, replace the script with the three lines below. Select **Fees** (ID `fees`)
+   and set **Result Variable** to `result`. Save and run once. The list `[20, 10, 20]` replaces `[6]` and `keep` stays true.
 
-An instance keeps its saved DMN definition, execution profile and result key.
-If you edit a decision in a called process while an instance waits for input, that instance still uses the original decision.
-A new instance uses the edited decision.
+   ```python
+   units = 3
+   result = [6]
+   keep = True
+   ```
 
-Before rolling back Arena, check that the earlier backend image can resume a saved instance for each active decision format, profile and expression.
-A reader that accepts the FEEL profile may still reject a date literal such as `@"2026-12-13"` or exponentiation with `**`.
-Finish affected instances on a compatible reader before retiring it.
-Check the image and installed SpiffWorkflow version on the API, scheduler and worker.
+3. Insert a Manual Task between the script and the Business Rule Task. Save and start another instance.
+   Leave it at the Manual Task. Change the second fee from `10` to `30` and save the DMN file.
+4. Reopen the waiting instance and complete the Manual Task. It still returns `[20, 10, 20]`.
+   Start a new instance and complete the same task. It returns `[20, 30, 20]`.
+   The waiting instance uses its saved XML, execution profile and result key, even for a decision in a called process.
+5. Change the hit policy to **Unique** and save. Start a new instance and complete the Manual Task.
+   The rules overlap, so the Business Rule Task fails. Its stored task data still contains `result = [6]` and `keep = True`.
 
-To move one task to FEEL while others keep the Python version, copy the file, declare FEEL in the copy, give the copy's decision a new id such as `score_feel`, and point the task at that id.
-A Python Unique table uses the first rule that matches, but a FEEL one fails the task when two rules match, so check the copy for overlapping rules.
+### Check Typed Results in an Integration
+
+Arena loads ordinary BPMN files with JSON results. **Result Variable** selects the key only.
+The editor has no format selector. In the integration check, the host loaded the original **Rule order** file
+and supplied the decision returned by `parser.bind_dmn("fees", ("result",), result_format="typed")` to the task.
+With `units = 3` the installed backend stored this value under `result` on a fresh run and after restore.
+
+```json
+{"type": "list", "value": [
+  {"type": "number", "value": "20"},
+  {"type": "number", "value": "10"},
+  {"type": "number", "value": "20"}
+]}
+```
+
+Typed results preserve exact decimals as strings with the `number` tag.
+For ordinary JSON results, Arena rejects a write that would lose precision and keeps the previous value.
+
+## Check the Readers Before Rollback
+
+On `027944c5`, SpiffWorkflow `bb2a35f0` resumed the saved XML definitions and the unversioned table from
+`data/legacy_spiff_table.json`. The legacy example returned `answer = "Y"` for `question = "X"`.
+A table with `format_version = 1` is a retired format. The reader rejects it.
+
+Use an isolated copy of the deployment to rehearse a rollback.
+
+1. Record the backend image digest, spiff-arena-common version and SpiffWorkflow version and Git revision
+   on the API, scheduler and worker. Check `/app/version_info.json` for the image revision and the installed
+   SpiffWorkflow distribution’s `direct_url.json` for the Git commit. Different commits can have the same version number.
+2. Pause a test instance before the rule task for each active format, profile and expression.
+   Record the instance ID, saved definition, result key and expected output.
+3. Test the earlier image against copies of those saved instances. Check the original results after a model edit.
+   Test syntax such as `@"2026-12-13"` and `**` even if the reader recognizes the FEEL profile.
+   If a check fails, stop the rollback. Finish affected instances on a compatible reader before retiring it.
+4. Switch all three services to the verified image. Recheck their versions, resume by instance ID and compare
+   task data with the recorded results. Start a fresh instance to check the current model.
 
 ## Python Expressions in SpiffWorkflow DMN Tables
 
