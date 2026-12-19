@@ -13,9 +13,14 @@ and the optional `decisions` extension. Ask your release team for the following 
   and model SHA-256.
 - The workflow pinned to that release. Its **Evaluate decision** Business Rule Task
   checks the release and writes the result to `approval`.
-- Permission to create and start a test workflow and inspect its task data. The API caller needs
-  `create` on `/extensions/extensions:decisions`. Both the API caller and the workflow initiator need
-  `create` on `/process-instances/decisions:approval:<release-id>`.
+- Permission to create and start a test workflow and inspect its task data.
+
+The API caller needs `create` on `/extensions/extensions:decisions`. Both the API caller and
+workflow initiator need `create` on the following resource. Substitute the signed release ID.
+
+```text
+/process-instances/decisions:approval:<release-id>
+```
 
 The service runs a decision from a DMN file. The extension and the workflow are separate callers.
 You can [run a decision table in an ordinary workflow](../../reference/bpmn/decision_tables.md#route-an-invoice)
@@ -103,19 +108,19 @@ Record the release ID you just tested as **A**. For **B**, ask the release team 
 and change only the output of the rule matched by case `003` from `"Declined"` to `"Approved"`.
 Keep A available. When the team publishes B, grant the test account access to B as well.
 
-Work through the table in order with the release team. After each action, run these commands
-in the same shell and start a new instance of the saved process. Keep `version` set to A.
+At each step below, run these commands in the same shell and start a new instance of the
+saved process. Keep `version` set to A.
 
 ```bash
 call_approval default
 call_approval "$version"
 ```
 
-| Release team action | API with `default` | API with A | Workflow pinned to A |
-| --- | --- | --- | --- |
-| Start with A as the default | Declined | Declined | Declined |
-| Publish B as the new default | Approved | Declined | Declined |
-| Promote the recorded ID for A and deploy the updated signed manifest | Declined | Declined | Declined |
+1. **Start with A as the default.** Both API calls and the workflow return `Declined`.
+2. **Publish B as the default.** The first call returns `Approved`. The second call and
+   the workflow still return `Declined`.
+3. **Restore A.** Have the release team promote the recorded ID for A and deploy the updated
+   signed manifest. Both calls and the workflow return `Declined` again.
 
 After rollback, repeat the workflow check with a copy of your process pinned to B.
 It should still return `Approved`. To roll back the Arena runtime itself,
