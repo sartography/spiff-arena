@@ -215,10 +215,6 @@ Use an isolated copy of the deployment to rehearse a rollback.
 4. Switch all three services to the verified image. Recheck their versions, resume by instance ID and compare
    task data with the recorded results. Start a fresh instance to check the current model.
 
-In a separate rehearsal, the team switched from `96c48f57` back to `e25610fa`.
-Both images used spiff-arena-common 0.1.38 and SpiffWorkflow 3.2.0 from `f2ea6590`.
-Both read the unversioned table and saved XML. All seven waiting instances resumed with the expected results.
-
 ## Python Expressions in SpiffWorkflow DMN Tables
 
 These examples apply to DMN models that use Python. New Arena models use FEEL.
