@@ -92,6 +92,7 @@
   "configured_retries": "Tentativas configuradas",
   "diagram_download": "Baixar",
   "diagram_download_recovery": "Baixar cópia de recuperação",
+  "diagram_retry_download_permission": "Verificar novamente a permissão de download",
   "diagram_recovery_warning": "A cópia de recuperação inclui as alterações atuais. Alguns campos de resultado podem estar ausentes ou ter sido alterados. Verifique o XML antes de usá-lo.",
   "diagram_errors_json_formatting": "O JSON fornecido contém um erro de formatação.",
   "diagram_errors_script_error_generic": "Erro ao executar o script. {{errorMessage}}",

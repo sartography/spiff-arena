@@ -49,8 +49,9 @@ It also shows DMN 1.1 and 1.2 files read-only.
 Cut and copy do nothing for a rule or column that has vendor extensions or attributes, because paste would lose them.
 
 Wait for **File Saved** before leaving the editor. If someone else saved the file first,
-Arena keeps their version. With download permission, select **Download recovery copy** in
-the error message to keep the edits you submitted. Check the file path in each message.
+Arena keeps their version. Check the file path in the error message.
+If Arena cannot check your access, select **Retry download permission check**.
+With download permission, select **Download recovery copy** to keep the edits you submitted.
 You can switch diagrams and still download each rejected edit. Download the copy before
 you close its message, reload the page or close the tab. **Download** in the diagram menu
 uses the file you have open.

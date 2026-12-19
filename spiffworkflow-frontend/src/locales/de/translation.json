@@ -92,6 +92,7 @@
   "configured_retries": "Konfigurierte Wiederholungen",
   "diagram_download": "Herunterladen",
   "diagram_download_recovery": "Sicherungskopie herunterladen",
+  "diagram_retry_download_permission": "Downloadberechtigung erneut prüfen",
   "diagram_recovery_warning": "Die Sicherungskopie enthält Ihre aktuellen Änderungen. Ergebnisfelder können fehlen oder geändert sein. Prüfen Sie vor der Verwendung das XML.",
   "diagram_errors_json_formatting": "Die bereitgestellte JSON enthält einen Formatierungsfehler.",
   "diagram_errors_script_error_generic": "Fehler beim Ausführen des Skripts. {{errorMessage}}",

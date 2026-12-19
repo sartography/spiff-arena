@@ -106,6 +106,7 @@
   "diagram_dmn_source": "DMN source",
   "diagram_download": "Download",
   "diagram_download_recovery": "Download recovery copy",
+  "diagram_retry_download_permission": "Retry download permission check",
   "diagram_recovery_warning": "The recovery copy includes your current edits. Result fields may be missing or changed. Check the XML before using it.",
   "diagram_errors_json_formatting": "The JSON provided contains a formatting error.",
   "diagram_errors_script_error_generic": "Error encountered running the script. {{errorMessage}}",

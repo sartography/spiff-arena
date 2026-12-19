@@ -139,23 +139,29 @@ const errorLineField = StateField.define<DecorationSet>({
 
 function RecoveryDownload({ file, path }: { file: File; path: string }) {
   const { t } = useTranslation();
-  const [allowed, setAllowed] = useState(false);
+  const [action, setAction] = useState<'retry' | 'download' | 'pending' | null>(
+    null,
+  );
   // The editor can still have the grant from when the file opened. Check the
   // submitted path again before offering the copy and when it is requested.
   const check = useCallback(
     (button?: HTMLButtonElement) => {
+      setAction(button ? 'pending' : null);
       HttpService.makeCallToBackend({
         path: '/permissions-check',
         httpMethod: 'POST',
         postBody: { requests_to_check: { [path]: ['GET'] } },
         successCallback: ({ results }: PermissionCheckResponseBody) => {
           const permitted = results[path]?.GET === true;
-          setAllowed(permitted);
+          setAction(permitted ? 'download' : null);
           if (permitted && button?.isConnected) {
             downloadFile(file);
           }
         },
-        onUnauthorized: () => setAllowed(false),
+        failureCallback: () => setAction('retry'),
+        onUnauthorized: UserService.isPublicUser()
+          ? undefined
+          : () => setAction(null),
       });
     },
     [file, path],
@@ -163,8 +169,18 @@ function RecoveryDownload({ file, path }: { file: File; path: string }) {
   useEffect(() => {
     check();
   }, [check]);
-  return allowed ? (
-    <Button onClick={(event) => check(event.currentTarget)}>
+  if (action === 'retry') {
+    return (
+      <Button onClick={() => check()}>
+        {t('diagram_retry_download_permission')}
+      </Button>
+    );
+  }
+  return action ? (
+    <Button
+      disabled={action === 'pending'}
+      onClick={(event) => check(event.currentTarget)}
+    >
       {t('diagram_download_recovery')}
     </Button>
   ) : null;

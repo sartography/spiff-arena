@@ -68,6 +68,7 @@ const conflict = {
   message: 'File already changed',
 };
 const recovery = { name: 'Download recovery copy' };
+const retryPermission = { name: 'Retry download permission check' };
 
 function openEditor(canDownload = (_path: string) => true) {
   vi.stubGlobal(
@@ -309,10 +310,78 @@ it.each([403, 409])(
   },
 );
 
+it('retries a failed permission check after navigation and recovers only the submitted file', async () => {
+  const send = HttpService.makeCallToBackend;
+  const permitted = vi.fn((path: string) => path === '/v1.0' + first);
+  const { submit, visit } = openEditor(permitted);
+  const upload = await submit(first);
+  const { createObjectURL } = watchDownloads();
+  vi.stubGlobal('fetch', vi.fn().mockRejectedValue(new TypeError('Offline')));
+  vi.mocked(HttpService.makeCallToBackend).mockImplementationOnce(send);
+  act(() => upload.failureCallback?.(conflict));
+  await screen.findByRole('button', retryPermission);
+  expect(screen.queryByRole('button', recovery)).toBeNull();
+
+  const current = await visit(second);
+  current.model();
+  await current.file(readOnly('second'));
+  await screen.findByLabelText(sourceLabel);
+  fireEvent.click(screen.getByRole('button', retryPermission));
+  expect(permitted).toHaveBeenCalledExactlyOnceWith('/v1.0' + first);
+  expect(createObjectURL).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByRole('button', recovery));
+  expect(permitted).toHaveBeenCalledTimes(2);
+  expect(createObjectURL).toHaveBeenCalledOnce();
+  expect(createObjectURL.mock.calls[0][0]).toBe(upload.postBody.get('file'));
+  expect(screen.getByLabelText(sourceLabel)).toHaveValue(readOnly('second'));
+});
+
+it('withdraws download when the click check fails and a retry is denied', async () => {
+  let allowed = true;
+  const { submit } = openEditor(() => allowed);
+  const upload = await submit(first);
+  const { createObjectURL } = watchDownloads();
+  act(() => upload.failureCallback?.(conflict));
+  vi.mocked(HttpService.makeCallToBackend).mockImplementationOnce((call) =>
+    call.failureCallback?.({ message: 'Service unavailable' }),
+  );
+  fireEvent.click(screen.getByRole('button', recovery));
+  expect(screen.queryByRole('button', recovery)).toBeNull();
+  allowed = false;
+  fireEvent.click(screen.getByRole('button', retryPermission));
+  expect(screen.queryByRole('button', retryPermission)).toBeNull();
+  expect(screen.queryByRole('button', recovery)).toBeNull();
+  expect(createObjectURL).not.toHaveBeenCalled();
+});
+
+it('discards a pending recovery download when the alert is closed', async () => {
+  const { submit } = openEditor();
+  const upload = await submit(first);
+  act(() => upload.failureCallback?.(conflict));
+  const { createObjectURL } = watchDownloads();
+  const check = vi
+    .mocked(HttpService.makeCallToBackend)
+    .mockImplementationOnce(() => {});
+  fireEvent.click(screen.getByRole('button', recovery));
+  const pending = check.mock.lastCall![0];
+  expect(screen.getByRole('button', recovery)).toBeDisabled();
+  fireEvent.click(screen.getByRole('button', { name: 'Close' }));
+  act(() =>
+    pending.successCallback({ results: { ['/v1.0' + first]: { GET: true } } }),
+  );
+  expect(createObjectURL).not.toHaveBeenCalled();
+  expect(screen.queryByRole('alert')).toBeNull();
+});
+
 it('leaves public-session sign-out on a 403 to the HTTP service', async () => {
   vi.spyOn(UserService, 'isPublicUser').mockReturnValue(true);
   const { submit } = openEditor();
-  expect((await submit(first)).onUnauthorized).toBeUndefined();
+  const upload = await submit(first);
+  expect(upload.onUnauthorized).toBeUndefined();
+  act(() => upload.failureCallback?.(conflict));
+  const check = vi.mocked(HttpService.makeCallToBackend).mock.lastCall![0];
+  expect(check.path).toBe('/permissions-check');
+  expect(check.onUnauthorized).toBeUndefined();
 });
 
 it('shows a load error alongside a rejected save, even in the same render', async () => {
