@@ -4,6 +4,10 @@ A BPMN Business Rule Task calls a decision in a Decision Model and Notation (DMN
 The workflow examples were tested on [Arena build 027944c5](https://github.com/sartography/spiff-arena/commit/027944c58c5998b5667a4ba44d180294abaacf0f)
 with spiff-arena-common 0.1.38 and SpiffWorkflow 3.2.0 from [bb2a35f0](https://github.com/sartography/SpiffWorkflow/commit/bb2a35f01dd6ef22de423c4acc8e6373dd7778be).
 
+If your installation provides the decisions extension, see
+[Call a Versioned Decision](../../how_to_guides/extend_the_system/call_a_decision.md)
+to compare an API response with a workflow result.
+
 ## DMN Components
 
 Each row in a decision table is a rule. A rule matches when all its input tests pass. A dash (`-`) matches any input.

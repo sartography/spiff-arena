@@ -6,6 +6,7 @@ Spiff Arena provides multiple powerful mechanisms to extend and customize the sy
 :maxdepth: 1
 
 extensions
+call_a_decision
 global_scripts
 how_to_build_a_connector
 ```
