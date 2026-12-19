@@ -58,7 +58,8 @@ Upload the copy. Arena reports `DMN must not request an external resource`.
 Check that `rejected.dmn` is absent and `queue.dmn` still has your saved threshold.
 If Arena rejects a DMN edit on save, keep the file open. Correct the edit or use **Download** before leaving.
 Arena checks the schema for the declared DMN version on save, upload and import.
-It rejects DTDs, external resources and DMN `import` elements. A rejected package leaves the whole package unchanged.
+It rejects DTDs, external resources and DMN `import` elements.
+If a DMN file fails validation during package import, Arena writes none of the files.
 Arena skips these checks when it syncs files through git.
 
 ## Hit Policy
@@ -192,7 +193,8 @@ With `units = 3` the installed backend stored this value under `result` on a fre
 ]}
 ```
 
-A number that would lose precision in ordinary JSON causes the write to fail. The previous value survives.
+Typed results preserve exact decimals as strings with the `number` tag.
+For ordinary JSON results, Arena rejects a write that would lose precision and keeps the previous value.
 
 ## Check the Readers Before Rollback
 
