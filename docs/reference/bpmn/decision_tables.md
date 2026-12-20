@@ -92,7 +92,6 @@ It also shows DMN 1.1 and 1.2 files read-only.
 Cut and copy do nothing for a rule or column that has vendor extensions or attributes, because paste would lose them.
 
 Use Ed for ordinary edits and workflow runs.
-Use DMN Studio for version conversion, advanced model authoring, revision comparison and decision tests.
 
 ## Choose the Model Language
 
