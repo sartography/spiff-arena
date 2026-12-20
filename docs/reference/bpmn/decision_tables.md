@@ -41,8 +41,6 @@ Use a new test process model. You need permission to edit and download files, st
    At exactly $5,000 the first test is false and the result stays `"Data quality"`.
 5. Use **Download** in each file menu to get both saved files. Open them in the same Ed process.
    Check that `queue.dmn` still uses DMN 1.6, **Model language** shows **FEEL** and the threshold is `> 5000`.
-   Ask your Ed administrator to approve the exact saved XML for process `Process_bd2e724`,
-   task `Activity_0diq2z1`, decision `queue` and output path `["route"]`.
    Use the [Ed walkthrough](https://spiff.works/docs/ed/dmn_walkthrough) to run the workflow.
    Arena and Ed build `1bcc8135` agreed on all six routing cases in `data/policy_pilots/cases.json` before and after the edit.
 
