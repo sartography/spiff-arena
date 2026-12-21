@@ -14,6 +14,7 @@ from unittest.mock import patch
 import boto3
 import pytest
 from botocore.exceptions import ClientError
+from botocore.exceptions import ConnectionClosedError
 from moto import mock_aws
 from mypy_boto3_s3 import S3Client
 from mypy_boto3_s3.literals import BucketVersioningStatusType
@@ -68,9 +69,7 @@ def command(**kwargs: object) -> ArchiveToS3:
 
 
 def run_archive(**kwargs: object) -> ConnectorProxyResponseDict:
-    # Exercise archive semantics in-process so moto state and injected failures remain visible.
-    # The public execute() supervisor is tested separately with real HTTP requests.
-    return command(**kwargs)._execute(time.monotonic() + 40)
+    return command(**kwargs).execute({}, {})
 
 
 @pytest.fixture
@@ -260,7 +259,8 @@ def test_failure_on_the_first_upload_keeps_an_earlier_complete_archive(s3: S3Cli
 
 
 def test_stops_before_the_backend_times_out(s3: S3Client, monkeypatch: pytest.MonkeyPatch) -> None:
-    clock = iter([1.0, 41.0])
+    # One reading before each S3 request: versioning, the old manifest, then each upload.
+    clock = iter([1.0, 1.0, 1.0, 41.0])
     monkeypatch.setattr("connector_archive.commands.archive_to_s3.time.monotonic", lambda: next(clock))
     result = command(files=[data_url("a.txt", b"a"), data_url("b.txt", b"b")])._execute(40)
 
@@ -340,6 +340,43 @@ def test_legacy_manifest_is_pinned_before_a_failed_retry(s3: S3Client, old_versi
     assert retried["error"] is None
     manifest = assert_manifest_versions(s3, "archive/42/manifest.json", bucket=bucket)
     assert manifest["files"][0]["sha256"] == hashlib.sha256(b"new").hexdigest()
+
+
+def test_sends_no_retry_after_the_deadline(s3: S3Client) -> None:
+    class FirstUploadFailsAtTheDeadline(ArchiveToS3):
+        def _s3_client(self, deadline: float) -> S3Client:
+            client = super()._s3_client(deadline)
+            attempts: list[str] = []
+
+            def fail_first_attempt(**_kwargs: Any) -> None:
+                attempts.append("PutObject")
+                if len(attempts) == 1:
+                    time.sleep(max(0, deadline - time.monotonic()) + 0.1)
+                    raise ConnectionClosedError(endpoint_url="https://s3.amazonaws.com")
+
+            client.meta.events.register_first("before-send.s3.PutObject", fail_first_attempt)
+            return client
+
+    archive = FirstUploadFailsAtTheDeadline(**vars(command(files=[data_url("a.txt", b"a")])))
+    result = archive._execute(time.monotonic() + 1)
+
+    assert result["error"] is not None
+    assert "Retry the task" in result["error"]["message"]
+    assert "Contents" not in s3.list_objects_v2(Bucket=BUCKET)
+
+
+def test_legacy_upgrade_stops_at_the_deadline(s3: S3Client, monkeypatch: pytest.MonkeyPatch) -> None:
+    for entry in build_archive_entries(report(), [data_url("same.txt", b"old")], "archive/42"):
+        s3.put_object(Bucket=BUCKET, Key=entry.key, Body=entry.body)
+    # Versioning and the old manifest are read before the deadline, its file after it.
+    clock = iter([1.0, 1.0, 41.0])
+    monkeypatch.setattr("connector_archive.commands.archive_to_s3.time.monotonic", lambda: next(clock))
+    result = command(key_prefix="archive/42", files=[data_url("same.txt", b"new")])._execute(40)
+
+    assert result["error"] is not None
+    assert "Retry the task" in result["error"]["message"]
+    stored = s3.get_object(Bucket=BUCKET, Key="archive/42/manifest.json")
+    assert json.loads(stored["Body"].read())["manifest_version"] == 1
 
 
 def test_inconsistent_legacy_archive_is_not_overwritten(s3: S3Client) -> None:

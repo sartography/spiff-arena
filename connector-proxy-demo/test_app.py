@@ -3,7 +3,9 @@ import os
 import subprocess
 import sys
 
+import boto3
 import pytest
+from moto import mock_aws
 
 from app import CONNECTOR_PROXY_API_KEY_CONFIG
 from app import CONNECTOR_PROXY_API_KEY_HEADER
@@ -145,3 +147,29 @@ print(json.dumps({
     assert cors_result["preflight_status"] == 200
     assert cors_result["preflight_origin"] == "http://localhost:7001"
     assert CONNECTOR_PROXY_API_KEY_HEADER in cors_result["preflight_headers"]
+
+
+def test_archive_command_archives_through_the_proxy():
+    # The proxy loads each command file as a module that is not in sys.modules.
+    app.config[CONNECTOR_PROXY_API_KEY_CONFIG] = None
+    with mock_aws():
+        s3 = boto3.client("s3", region_name="us-east-1")
+        s3.create_bucket(Bucket="archive-bucket")
+        s3.put_bucket_versioning(Bucket="archive-bucket", VersioningConfiguration={"Status": "Enabled"})
+        response = app.test_client().post(
+            "/v1/do/archive/ArchiveToS3",
+            json={
+                "bucket": "archive-bucket",
+                "key_prefix": "archives/42",
+                "aws_access_key_id": "testing",
+                "aws_secret_access_key": "testing",
+                "report": {"title": "Test", "sections": []},
+                "files": ["data:text/plain;name=a.txt;base64,YQ=="],
+            },
+        )
+        assert response.status_code == 200, response.get_data(as_text=True)
+        assert response.json["error"] is None
+        manifest = json.loads(s3.get_object(Bucket="archive-bucket", Key="archives/42/manifest.json")["Body"].read())
+
+    assert manifest["manifest_version"] == 2
+    assert [item["archive_key"] for item in manifest["files"]] == ["archives/42/files/001-a.txt"]
