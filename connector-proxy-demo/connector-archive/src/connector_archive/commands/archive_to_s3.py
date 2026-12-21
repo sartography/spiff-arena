@@ -1,4 +1,5 @@
 import hashlib
+import importlib
 import json
 import multiprocessing
 import socket
@@ -23,6 +24,7 @@ if TYPE_CHECKING:
 
 # Leave time to return an error before the backend's default 45-second connector timeout.
 UPLOAD_DEADLINE_IN_SECONDS = 40
+PACKAGE_MODULE = "connector_archive.commands.archive_to_s3"
 
 
 class ArchiveUploadError(ValueError):
@@ -105,8 +107,12 @@ class ArchiveToS3(ConnectorCommand):
         deadline = time.monotonic() + UPLOAD_DEADLINE_IN_SECONDS
         # Spawn avoids inheriting proxy sockets and lets the supervisor terminate blocked work.
         context = multiprocessing.get_context("spawn")
+        # The worker imports the command and its target by module name. The connector proxy loads this
+        # file as a module that is not importable, so give the worker the package's copy.
+        module = importlib.import_module(PACKAGE_MODULE)
+        command = self if __name__ == PACKAGE_MODULE else module.ArchiveToS3(**vars(self))
         receiver, sender = socket.socketpair()
-        worker = context.Process(target=_run_archive, args=(self, deadline, sender), daemon=True)
+        worker = context.Process(target=module._run_archive, args=(command, deadline, sender), daemon=True)
         message = _timeout_message()
         try:
             worker.start()

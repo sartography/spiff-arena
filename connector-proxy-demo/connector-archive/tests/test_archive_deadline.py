@@ -10,6 +10,7 @@ from typing import Any
 import pytest
 from mypy_boto3_s3 import S3Client
 from spiffworkflow_connector_command.command_interface import ConnectorProxyResponseDict
+from spiffworkflow_proxy.plugin_service import PluginService  # type: ignore[import-untyped]
 
 from connector_archive.commands.archive_to_s3 import ArchiveToS3
 from connector_archive.commands.archive_to_s3 import _receive_response
@@ -213,3 +214,55 @@ def test_supervisor_bounds_in_flight_requests_and_retries(stall: str | None, mon
         server.shutdown()
         server.server_close()
         thread.join(timeout=1)
+
+
+def test_command_loaded_by_the_connector_proxy_archives() -> None:
+    # The proxy loads each command file as a module that is not in sys.modules, so a spawned
+    # worker cannot import its functions or classes by name.
+    command_class = PluginService.command_named("archive", "ArchiveToS3")
+    assert command_class is not None
+    assert command_class is not ArchiveToS3
+    puts: list[str] = []
+
+    class Handler(BaseHTTPRequestHandler):
+        def log_message(self, *_args: object) -> None:
+            pass
+
+        def do_GET(self) -> None:  # noqa: N802
+            versioning = self.path.endswith("?versioning")
+            body = b"<VersioningConfiguration><Status>Enabled</Status></VersioningConfiguration>" if versioning else b""
+            self.send_response(200 if versioning else 404)
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+
+        def do_PUT(self) -> None:  # noqa: N802
+            self.rfile.read(int(self.headers.get("Content-Length", 0)))
+            puts.append(self.path)
+            self.send_response(200)
+            self.send_header("x-amz-version-id", f"version-{len(puts)}")
+            self.send_header("Content-Length", "0")
+            self.end_headers()
+
+    server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    try:
+        command = command_class(
+            bucket="test-archive-bucket",
+            key_prefix="archive/42",
+            aws_access_key_id="testing",
+            aws_secret_access_key="testing",
+            report={"title": "Test", "sections": []},
+            files=["data:text/plain;name=a.txt;base64,YQ=="],
+            endpoint_url=f"http://127.0.0.1:{server.server_port}",
+        )
+        result = command.execute({}, {})
+    finally:
+        server.shutdown()
+        server.server_close()
+        thread.join(timeout=1)
+
+    assert result["error"] is None
+    assert [path.split("?")[0].rsplit("/", 1)[-1] for path in puts] == ["001-a.txt", "summary.pdf", "manifest.json"]
+    assert result["command_response"]["body"]["manifest_version_id"] == "version-3"
