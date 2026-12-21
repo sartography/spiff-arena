@@ -1,8 +1,7 @@
 import hashlib
 import json
-import multiprocessing
-import socket
 import time
+from functools import partial
 from typing import TYPE_CHECKING
 from typing import Any
 
@@ -33,33 +32,9 @@ def _timeout_message() -> str:
     return f"Stopped after {UPLOAD_DEADLINE_IN_SECONDS} seconds. The archive is not complete. Retry the task."
 
 
-def _run_archive(command: "ArchiveToS3", deadline: float, connection: socket.socket) -> None:
-    with connection:
-        payload = json.dumps(command._execute(deadline)).encode("utf-8")
-        connection.sendall(len(payload).to_bytes(8, "big") + payload)
-
-
-def _receive_response(connection: socket.socket, deadline: float) -> ConnectorProxyResponseDict:
-    def read_exactly(size: int) -> bytes:
-        chunks = []
-        while size:
-            remaining = deadline - time.monotonic()
-            if remaining <= 0:
-                raise TimeoutError(_timeout_message())
-            connection.settimeout(remaining)
-            chunk = connection.recv(min(size, 64 * 1024))
-            if not chunk:
-                raise EOFError("Archive worker closed an incomplete response.")
-            chunks.append(chunk)
-            size -= len(chunk)
-        return b"".join(chunks)
-
-    # Bound the whole frame: socket readiness may indicate only a partial header or payload.
-    size = int.from_bytes(read_exactly(8), "big")
-    payload = read_exactly(size)
+def _check_deadline(deadline: float, **_kwargs: Any) -> None:
     if time.monotonic() >= deadline:
         raise TimeoutError(_timeout_message())
-    return json.loads(payload)
 
 
 class ArchiveToS3(ConnectorCommand):
@@ -90,8 +65,8 @@ class ArchiveToS3(ConnectorCommand):
         self.region = region
         self.endpoint_url = endpoint_url or None
 
-    def _s3_client(self) -> "S3Client":
-        return boto3.client(
+    def _s3_client(self, deadline: float) -> "S3Client":
+        client = boto3.client(
             "s3",
             aws_access_key_id=self.aws_access_key_id,
             aws_secret_access_key=self.aws_secret_access_key,
@@ -100,41 +75,12 @@ class ArchiveToS3(ConnectorCommand):
             # Inactivity timeouts supplement the command-wide deadline.
             config=Config(connect_timeout=5, read_timeout=15, retries={"max_attempts": 2, "mode": "standard"}),
         )
+        # Send no request, retries included, after the deadline.
+        client.meta.events.register("before-send.s3", partial(_check_deadline, deadline))
+        return client
 
     def execute(self, _config: Any, _task_data: Any) -> ConnectorProxyResponseDict:
-        deadline = time.monotonic() + UPLOAD_DEADLINE_IN_SECONDS
-        # Spawn avoids inheriting proxy sockets and lets the supervisor terminate blocked work.
-        context = multiprocessing.get_context("spawn")
-        receiver, sender = socket.socketpair()
-        worker = context.Process(target=_run_archive, args=(self, deadline, sender), daemon=True)
-        message = _timeout_message()
-        try:
-            worker.start()
-            sender.close()
-            try:
-                return _receive_response(receiver, deadline)
-            except EOFError:
-                message = "Archive worker stopped unexpectedly. The archive is not complete. Retry the task."
-            except TimeoutError:
-                pass
-        finally:
-            receiver.close()
-            sender.close()
-            if worker.pid is not None:
-                if worker.is_alive():
-                    worker.terminate()
-                worker.join(timeout=1)
-                if worker.is_alive():
-                    worker.kill()
-                    worker.join(timeout=1)
-            if not worker.is_alive():
-                worker.close()
-        return {
-            "command_response": {"body": {}, "mimetype": "application/json"},
-            "error": {"error_code": "ArchiveUploadFailed", "message": message},
-            "command_response_version": 2,
-            "spiff__logs": [],
-        }
+        return self._execute(time.monotonic() + UPLOAD_DEADLINE_IN_SECONDS)
 
     def _pin_legacy_manifest(self, client: "S3Client", manifest_key: str) -> None:
         """Pin checksum-verified versions before overwriting legacy archive keys.
@@ -186,7 +132,7 @@ class ArchiveToS3(ConnectorCommand):
         logs: list[str] = []
         try:
             entries = build_archive_entries(self.report, self.files, self.key_prefix)
-            client = self._s3_client()
+            client = self._s3_client(deadline)
             manifest_entry = entries[-1]
             if client.get_bucket_versioning(Bucket=self.bucket).get("Status") != "Enabled":
                 raise ArchiveUploadError("S3 bucket versioning must be enabled and remain enabled for archive retries.")
@@ -201,8 +147,6 @@ class ArchiveToS3(ConnectorCommand):
                     manifest["summary"]["version_id"] = versions[-1]
                     entry.body = json.dumps(manifest, indent=2, sort_keys=True).encode("utf-8")
                     entry.sha256 = hashlib.sha256(entry.body).hexdigest()
-                if time.monotonic() >= deadline:
-                    raise TimeoutError(_timeout_message())
                 uploaded = client.put_object(
                     Bucket=self.bucket,
                     Key=entry.key,

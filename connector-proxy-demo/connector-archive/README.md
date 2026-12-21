@@ -45,12 +45,12 @@ The command response also includes `summary_version_id`, `manifest_version_id`, 
 
 ## Timeouts and memory
 
-A supervised worker handles archive preparation, uploads, and response transfer within a 40-second deadline.
-At the deadline, the command stops the worker and returns an error. Cleanup can take two additional seconds,
-within the backend's default 45-second timeout. Retry the failed task.
+After a 40-second deadline, the command sends no new S3 request, retries included. If it still needs one, it
+returns an error. Retry the failed task.
 
-S3 calls also have a 5-second connect timeout, a 15-second read timeout, and up to two retries, all within the same
-budget. A timed-out request may still be committed by S3; stopping the worker cannot undo it.
+The deadline does not stop work that has started: the summary PDF or an S3 request. S3 requests have a 5-second
+connect timeout, a 15-second read timeout, and up to two retries. So the command can continue after the backend's
+default 45-second timeout, and S3 can then complete an upload.
 
 All files are held in memory while building the archive. There is no size limit.
 
