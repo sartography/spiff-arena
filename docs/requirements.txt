@@ -36,7 +36,7 @@ sphinx-autoapi==3.9.0
 sphinx-autobuild==2025.8.25
 sphinx-basic-ng==1.0.0b2
 sphinx-click==6.2.0
-sphinx-rtd-theme==3.0.2
+sphinx-rtd-theme==3.1.1
 sphinxcontrib-applehelp==2.0.0
 sphinxcontrib-devhelp==2.0.0
 sphinxcontrib-htmlhelp==2.1.0
