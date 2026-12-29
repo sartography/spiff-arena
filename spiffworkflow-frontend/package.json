@@ -35,7 +35,7 @@
     "bpmn-js-properties-panel": "^5.65.4",
     "bpmn-js-spiffworkflow": "github:sartography/bpmn-js-spiffworkflow#main",
     "cookie": "^2.0.1",
-    "date-fns": "^4.1.0",
+    "date-fns": "^4.4.0",
     "diagram-js": "^15.4.0",
     "dmn-js": "^18.2.0",
     "dmn-js-properties-panel": "^3.13.1",
